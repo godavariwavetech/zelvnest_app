@@ -77,3 +77,6 @@ yarn-error.log
 # build logs & backups
 android/*.log
 App.tsx.original
+
+# kiro
+.kiro/
