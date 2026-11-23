@@ -1,0 +1,129 @@
+// Central API config for the Zel V Nest app.
+//
+// Backend listens on port 2409 (see "zelvnest BE/app.js"); customer routes are
+// mounted under /public_app (see "zelvnest BE/public_app/routes/public_routes.js").
+//
+// Base URL by environment:
+//   Physical device via `adb reverse tcp:2409 tcp:2409` -> http://localhost:2409/public_app  (current)
+//   Android emulator  -> http://10.0.2.2:2409/public_app
+//   iOS simulator     -> http://localhost:2409/public_app
+//   Physical device over Wi-Fi (no reverse) -> http://192.168.1.6:2409/public_app (PC LAN IP)
+//   Postman / desktop -> http://localhost:2409/public_app
+
+
+
+
+
+
+// export const BASE_URL = 'http://192.168.1.6:2409/public_app';
+
+export const BASE_URL = 'https://godavariwave.in:2413/public_app';
+
+// export const BASE_URL = 'https://zelvnest.com:2414/public_app';
+
+
+// --- Static test login (for app review / QA) --------------------------------
+// Logging in with TEST_LOGIN_NUMBER skips the OTP SMS and always accepts the
+// fixed TEST_LOGIN_OTP below. customerLogin creates the account on first use.
+// Remove these (and their usage in LoginScreen/OtpScreen) before a public
+// production release.
+export const TEST_LOGIN_NUMBER = '9988776655';
+export const TEST_LOGIN_OTP = '4321';
+
+
+
+
+
+// Android emulator -> the host machine's localhost is reachable at 10.0.2.2.
+// export const BASE_URL = 'http://10.0.2.2:2409/public_app';
+
+// Physical device via `adb reverse tcp:2409 tcp:2409` -> localhost maps to the host.
+// export const BASE_URL = 'http://localhost:2409/public_app';
+
+
+
+// Alternate base URL for a real device on the same Wi-Fi without an adb tunnel:
+export const BASE_URL_LAN = 'http://192.168.1.6:2409/public_app';
+
+export const ENDPOINTS = {
+  getUserLoginOtp: '/getuserloginotp', // POST  body: { customer_mobile_number }
+  getUserLocation: '/getuserlocation', // POST  body: { location_latitude, location_longitude } -> nearest serviceable location_tbl row
+  customerLogin: '/customerlogin',     // POST  body: { customer_mobile_number }
+  getLocationCategoryList: '/getlocationctgrylist', // POST  body: {}
+  getShopSubCategoryList: '/getshopsubcategorylist', // POST  body: { category_id, location_id }
+  getBannersList: '/getbannerslist', // POST  body: { location_id } -> active banners (banners_lst_t) for this location (+ global location_id 0)
+  getGrocerySubCategories: '/getgrocerysubcategories', // POST  body: { category_id } -> subcategories from sub_category_tbl
+  getGroceryCategoryItemsList: '/getgroucery_category_items_list', // POST  body: { sub_category_id }
+  getShopList: '/getshoplist',   // POST  body: { shop_id, category_id, location_id, shop_latitude, shop_longitude }
+  getItemsList: '/getitemslist', // POST  body: { shop_items_tb_nm, shop_id }
+  orderPlaced: '/orderplaced', // POST  body: { customer_id, shop_id, item_count, grand_total, sub_order_array, ... } -> creates an order (order_lst_t + sub_orders_items_t)
+  getProfile: '/getprofile',     // POST  body: { customer_id } -> { status, data: [row] }
+  updateCustomerProfile: '/update_customer_profile', // POST body: { customer_id, customer_name, customer_mobile_number, customer_email, customer_dob, gender, anniversary, iamgeeevnt, pervious_image, image }
+  deleteAccount: '/deleteaccount', // POST  body: { user_id }
+  getSlotBooking: '/getslot_booking', // POST body: { location_id } -> upcoming delivery slots (slot_timings_t) for today
+  getSubscriptionTimeline: '/get_subscription_timeline', // POST body: {} -> active delivery frequencies (subscription_timeline)
+  getSubscriptionOrders: '/getsubscripitioin_orders', // POST body: { customer_id } -> that customer's subscriptions (subscription_order_list_t)
+  subscriptionOrderPlaced: '/subscription_order_placed', // POST body: { customer_id, item_id, timeline_id, tin_type, water_type, delivery_slot, delivery_address, item_price, ... } -> creates a subscription
+  pauseSubscription: '/pause_subscription', // POST body: { customer_id, id, pause_days } -> pauses the next delivery, pushes next_delivery_date ahead
+  changeSubscription: '/change_subscription', // POST body: { customer_id, id, tin_type('Normal'|'Premium'), water_type, timeline_id, delivery_slot('10 AM - 11 AM'|'1 PM - 3 PM'), item_price } -> changes the subscription (once/month)
+  getSubscriptionHistory: '/getsubscription_history', // POST body: { customer_id, id } -> that subscription's past deliveries (recieved_subscription_order_times_t)
+  getOrderList: '/getorderlist', // POST body: { customer_id, order_id } (order_id 0 = all) -> that customer's orders (order_lst_t + shop info)
+  getOrderDetails: '/getorderdetails', // POST body: { order_id } (numeric order_lst_t.id) -> that order's line items (sub_orders_items_t)
+  // Customer delivery addresses (customer_delivery_address_t). post upserts by address_type.
+  postCustomerAddress: '/post_customer_delivery_address', // POST body: { customer_id, customer_name, customer_mobile_number, address_type, full_address, customer_latitude, customer_longitude, location_id }
+  getCustomerAddresses: '/get_customer_delivery_address', // POST body: { customer_id } -> that customer's saved addresses
+  deleteCustomerAddress: '/delete_customer_address', // POST body: { id, customer_id }
+  // Wishlist (wishlist_t). wishlist_type: '0' = shop, '1' = product/item.
+  addWishlist: '/addwishlist',       // POST body: { location_id, wishlist_id, wishlist_type, table_name, customer_id, shop_id } -> { data: OkPacket{ insertId } }
+  deleteWishlist: '/deletewishlist', // POST body: { id } (wishlist_t.id)
+  getUserWishlist: '/getuserwishlist', // POST body: { customer_id, shop_id } -> rows for that shop
+  getUserWishlistFull: '/getuserwishlistfulldata', // POST body: { customer_id, location_id } -> [ shops(type 0), food items(type 1) ]
+};
+
+// Temporary customer location until device GPS / getuserlocation is wired up.
+// getshoplist filters shops by `HAVING distance < maximum_del_km`, so these must
+// be near the test shops or the shop list will come back empty.
+// The daily-essentials test shops (grocery/meat/vegetables/waterplant) sit in
+// Rajahmundry (~16.998, 81.798, 10 km radius), so use a coordinate near them.
+// CHANGE THESE to your real test coordinate if different.
+export const USER_LAT = 16.998;
+export const USER_LNG = 81.798;
+export const DEFAULT_LOCATION_ID = 1;
+
+// Origin of the API (scheme://host:port), derived from BASE_URL -> http://192.168.1.6:2409
+export const API_ORIGIN = BASE_URL.replace(/\/public_app\/?$/, '');
+
+// The backend returns absolute image URLs pointing at `localhost` (e.g.
+// http://localhost:2409/upload_images/...). On a physical device `localhost`
+// is the phone itself, so those images fail to load. Swap whatever
+// scheme://host:port prefix the server sent for our real API origin.
+export function resolveImageUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  return url.replace(/^https?:\/\/[^/]+/i, API_ORIGIN);
+}
+
+// Banner images come from two sources (see banners_lst_t):
+//   - this node server, as http://localhost:2409/upload_images/banners/... URLs
+//     -> must be rewritten to API_ORIGIN or they break on a physical device.
+//   - an external CDN, as https://varadhifood.com/uploaded_images/banners/... URLs
+//     -> must be left exactly as-is.
+// So, unlike resolveImageUrl (which rewrites any host), this only swaps a
+// server-local host (localhost / 127.0.0.1) and leaves every other host intact.
+export function resolveBannerImageUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  return url.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, API_ORIGIN);
+}
+
+// banners_lst_t.banner_type — where each banner is shown in the app.
+export const BANNER_TYPE = {
+  MAIN: 1,          // main carousel at the top of GroceryHome / Food (split by category)
+  HOME_CATEGORY: 2, // HomeScreen's two category cards (daily essentials / food)
+  OFFER: 3,         // offer banners below fast-selling / popular restaurants
+  HOME_TOP: 4,      // HomeScreen banner below the header, above the category tabs
+};
+
+// banners_lst_t.category_id — which tab a banner belongs to (0 = both).
+export const BANNER_CATEGORY = {
+  FOOD: 1,
+  DAILY_ESSENTIALS: 2,
+};

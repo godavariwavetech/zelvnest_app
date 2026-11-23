@@ -1,38 +1,307 @@
 /**
- * Sample React Native App
- * https://github.com/facebook/react-native
+ * ZelvNest App
  *
  * @format
  */
 
-import { NewAppScreen } from '@react-native/new-app-screen';
+import { useEffect, useState } from 'react';
 import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
-import {
-  SafeAreaProvider,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { loadSession, saveSession, clearSession } from './src/utils/session';
+import OnboardingScreen from './src/Screens/OnboardingScreen';
+import SplashScreen from './src/Screens/SplashScreen';
+import SplashScreen2 from './src/Screens/SplashScreen2';
+import LoginScreen from './src/Screens/LoginScreen';
+import LocationScreen from './src/Screens/LocationScreen';
+import LocationDetails from './src/Screens/LocationDetails';
+import OtpScreen from './src/Screens/OtpScreen';
+import HomeScreen from './src/Screens/HomeScreen';
+import OrdersScreen from './src/Screens/OrdersScreen';
+import ProfileScreen from './src/Screens/Profile';
+import PROFILE_SCREENS from './src/Screens/ProfileScreens';
+import BottomTabBar, { TabKey } from './src/components/BottomTabBar';
+import { WishlistProvider } from './src/context/WishlistContext';
+import { CartProvider } from './src/context/CartContext';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
+  const [onboarded, setOnboarded] = useState(false);
+  // Splash screens shown for both new and logged-in users
+  const [splashDone, setSplashDone] = useState(false);
+  const [splashScreen2Done, setSplashScreen2Done] = useState(false);
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [locationSet, setLocationSet] = useState(false);
+  const [location, setLocation] = useState<any>(null);
+  const [address, setAddress] = useState<any>(null);
+  const [manualEntry, setManualEntry] = useState(false);
+  const [phone, setPhone] = useState('');
+  const [loginOtp, setLoginOtp] = useState('');
+  const [showOtp, setShowOtp] = useState(false);
+  const [tab, setTab] = useState<TabKey>('home');
+  const [customer, setCustomer] = useState<any>(null);
+  const [profileScreen, setProfileScreen] = useState<string | null>(null);
+  const [profileFromHome, setProfileFromHome] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [hasCompletedLocationOnboarding, setHasCompletedLocationOnboarding] = useState(false);
 
+  useEffect(() => {
+    (async () => {
+      const s = await loadSession();
+      if (s) {
+        if (s.loggedIn && s.customer) {
+          setCustomer(s.customer);
+          setLoggedIn(true);
+        }
+        if (s.location) setLocation(s.location);
+        if (s.address) setAddress(s.address);
+        if (s.locationSet) setLocationSet(true);
+        if (s.hasCompletedLocationOnboarding) setHasCompletedLocationOnboarding(true);
+      }
+      setHydrated(true);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    saveSession({ loggedIn, customer, location, address, locationSet, hasCompletedLocationOnboarding });
+  }, [hydrated, loggedIn, customer, location, address, locationSet, hasCompletedLocationOnboarding]);
+
+  const ActiveProfileScreen = profileScreen ? PROFILE_SCREENS[profileScreen] : null;
+
+  const changeTab = (key: TabKey) => {
+    setProfileScreen(null);
+    setProfileFromHome(false);
+    setTab(key);
+  };
+
+  const openProfileScreen = (key: string) => {
+    setProfileFromHome(true);
+    setTab('profile');
+    setProfileScreen(key);
+  };
+
+  const handleProfileBack = () => {
+    // If we're viewing a profile sub-screen (account, wishlist, etc), go back to profile menu
+    if (profileScreen) {
+      setProfileScreen(null);
+    } else {
+      // If we're on the profile menu, go back to home tab
+      setProfileFromHome(false);
+      setTab('home');
+    }
+  };
+
+  const logout = () => {
+    clearSession();
+    setProfileScreen(null);
+    setTab('home');
+    setCustomer(null);
+    setShowOtp(false);
+    setLocationSet(false);
+    setLocation(null);
+    setAddress(null);
+    // Save only the hasCompletedLocationOnboarding flag so new users don't see location gate
+    saveSession({ 
+      hasCompletedLocationOnboarding: true 
+    });
+    setManualEntry(false);
+    setLoggedIn(false);
+    setOnboarded(false);
+    setSplashDone(false);
+    setSplashScreen2Done(false);
+    // NOTE: hasCompletedLocationOnboarding is NOT reset on logout
+    // This ensures users who already completed location onboarding won't see it again
+  };
+
+  if (!hydrated) {
+    return <SafeAreaProvider />;
+  }
+
+  // New user flow: Onboarding → Splash1 → Splash2 → Login → Location → Home
+  if (!loggedIn && !onboarded) {
+    return (
+      <SafeAreaProvider>
+        <OnboardingScreen onDone={() => setOnboarded(true)} />
+      </SafeAreaProvider>
+    );
+  }
+
+  // After onboarding, show splash screens to new users before login
+  if (!loggedIn && onboarded && !splashDone) {
+    return (
+      <SafeAreaProvider>
+        <SplashScreen onDone={() => setSplashDone(true)} />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (!loggedIn && onboarded && splashDone && !splashScreen2Done) {
+    return (
+      <SafeAreaProvider>
+        <SplashScreen2 onDone={() => setSplashScreen2Done(true)} />
+      </SafeAreaProvider>
+    );
+  }
+
+  // Existing user flow: Splash1 → Splash2 → Location → Home (if logged in)
+  if (loggedIn && !splashDone) {
+    return (
+      <SafeAreaProvider>
+        <SplashScreen onDone={() => setSplashDone(true)} />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (loggedIn && splashDone && !splashScreen2Done) {
+    return (
+      <SafeAreaProvider>
+        <SplashScreen2 onDone={() => setSplashScreen2Done(true)} />
+      </SafeAreaProvider>
+    );
+  }
+
+  // If logged-in and location is set, show the main app
+  if (loggedIn && locationSet) {
+    return (
+      <SafeAreaProvider>
+        <CartProvider customer={customer}>
+          <WishlistProvider customer={customer} location={location}>
+            <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+            <View style={styles.container}>
+              {tab === 'home' && (
+                <HomeScreen
+                  location={location}
+                  customer={customer}
+                  address={address}
+                  onOpenProfileScreen={openProfileScreen}
+                  onNavigateToOrders={() => changeTab('orders')}
+                />
+              )}
+              {tab === 'orders' && (
+                <OrdersScreen customer={customer} onBack={() => changeTab('home')} />
+              )}
+              {tab === 'profile' &&
+                (ActiveProfileScreen ? (
+                  <ActiveProfileScreen
+                    onBack={handleProfileBack}
+                    customer={customer}
+                    location={location}
+                    onLogout={logout}
+                    onCustomerUpdate={(updated: any) =>
+                      setCustomer((prev: any) => ({ ...prev, ...updated }))
+                    }
+                  />
+                ) : (
+                  <ProfileScreen
+                    onSelect={(key: string) => {
+                      setProfileFromHome(false);
+                      setProfileScreen(key);
+                    }}
+                    onBack={handleProfileBack}
+                    name={customer?.customer_name}
+                    phone={customer?.customer_mobile_number}
+                  />
+                ))}
+              {!ActiveProfileScreen && <BottomTabBar active={tab} onChange={changeTab} />}
+            </View>
+          </WishlistProvider>
+        </CartProvider>
+      </SafeAreaProvider>
+    );
+  }
+
+  // If logged-in but location not set, show location gate
+  if (loggedIn) {
+    // Check if user needs to complete location onboarding
+    const needsLocationOnboarding = !hasCompletedLocationOnboarding;
+    
+    // Show LocationDetails if manual entry is requested
+    if ((needsLocationOnboarding || !locationSet) && manualEntry) {
+      return (
+        <SafeAreaProvider>
+          <LocationDetails
+            customer={customer}
+            onBack={() => setManualEntry(false)}
+            onSaved={({ location: loc, address: addr }: any) => {
+              setLocation(loc ?? null);
+              setAddress(addr ?? null);
+              setManualEntry(false);
+              setLocationSet(true);
+              setHasCompletedLocationOnboarding(true);
+            }}
+          />
+        </SafeAreaProvider>
+      );
+    }
+
+    // Show LocationScreen only to NEW users who haven't completed onboarding yet
+    if (needsLocationOnboarding) {
+      return (
+        <SafeAreaProvider>
+          <LocationScreen
+            onContinue={(payload: any) => {
+              if (payload?.manual) {
+                setManualEntry(true);
+                return;
+              }
+              setLocation(payload?.location ?? null);
+              setLocationSet(true);
+              setHasCompletedLocationOnboarding(true);
+            }}
+          />
+        </SafeAreaProvider>
+      );
+    }
+
+    // If location is not set yet (shouldn't happen for existing users with fetched addresses)
+    // but if it does, just mark it as set and proceed to home
+    if (!locationSet) {
+      setLocationSet(true);
+    }
+  }
+
+  // Not logged in: show login screen
   return (
     <SafeAreaProvider>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
-      <AppContent />
+      {showOtp ? (
+        <OtpScreen
+          phone={phone}
+          loginotp={loginOtp}
+          onContinue={async (data: any) => {
+            setCustomer(data);
+            setLoggedIn(true);
+            // For new users, mark splash screens as done so they don't show again after OTP
+            // They've already seen them before login screen
+            setSplashDone(true);
+            setSplashScreen2Done(true);
+            
+            // Fetch the customer's saved addresses
+            try {
+              const { getAddresses } = await import('./src/api/address');
+              const addresses = await getAddresses(data.customer_id);
+              if (addresses && addresses.length > 0) {
+                // Load the first address (or the 'Home' address if multiple exist)
+                const homeAddr = addresses.find((addr: any) => addr.address_type === 'Home') || addresses[0];
+                setAddress(homeAddr);
+                setLocationSet(true);
+              }
+            } catch (e) {
+              console.log('[APP] Failed to load customer addresses:', e.message);
+              // Continue anyway, user will be prompted to set location if needed
+            }
+          }}
+        />
+      ) : (
+        <LoginScreen
+          onContinue={({ phone: enteredPhone, loginotp }: { phone: string; loginotp: string }) => {
+            setPhone(enteredPhone);
+            setLoginOtp(loginotp);
+            setShowOtp(true);
+          }}
+        />
+      )}
     </SafeAreaProvider>
-  );
-}
-
-function AppContent() {
-  const safeAreaInsets = useSafeAreaInsets();
-
-  return (
-    <View style={styles.container}>
-      <NewAppScreen
-        templateFileName="App.tsx"
-        safeAreaInsets={safeAreaInsets}
-      />
-    </View>
   );
 }
 

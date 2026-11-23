@@ -1,0 +1,1309 @@
+import React, { useState, useEffect } from 'react';
+import {
+  View,
+  Text,
+  Image,
+  ImageBackground,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Alert,
+  Modal,
+  TextInput,
+  Linking,
+  ActivityIndicator,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  widthPercentageToDP as wp,
+  heightPercentageToDP as hp,
+} from 'react-native-responsive-screen';
+
+import GroceryProductsScreen from './DailyNeedsCategories';
+import CategoryShops from './CategoryShops';
+import GroceryItems from './GroceryItems';
+import ProductDetails from './ProductDetails';
+import { getSubCategories } from '../../api/categories';
+import { getShopList, getItemsList } from '../../api/catalog';
+import { getBanners, filterBanners } from '../../api/banners';
+import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
+import BannerCarousel from '../../components/BannerCarousel';
+import AnimatedSearchInput from '../../components/AnimatedSearchInput';
+import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
+import { setCategoryMap, getCategoryName } from '../../context/CategoryContext';
+import { qtyOf, findCartKey } from '../../utils/groceryCart';
+
+// "Explore Categories" source: the admin-managed master subcategory list from
+// sub_category_tbl for category_id 2 = "daily essentials" (via /getgrocerysubcategories);
+// location_id 1 for now. (Not shop_subcategory_list_t, which lists every distinct
+// subcategory across shops and bloats the section.)
+const GROCERY_CATEGORY_ID = 2;
+const LOCATION_ID = 1;
+// The grocery shop whose products fill the Fast selling / Top Rated / Recently
+// Watched sections (shop_list_t, category 2). Matched by name from /getshoplist.
+const GROCERY_SHOP_NAME = 'Grocery Super Store';
+
+const everydayEssentials = require('../../assets/banners/groceryBanner1.jpeg');
+const freshBanner = require('../../assets/banners/GroceryBanner2.png');
+const homeBottomCardBg = require('../../assets/homeBottomCardBg.png');
+
+// Bundled category icons, also used as fallbacks when the API image is missing/broken.
+const CATEGORY_ICONS = {
+  groceries: require('../../assets/categoryImages/groceries.png'),
+  vegetables: require('../../assets/categoryImages/vegitables.png'),
+  meat: require('../../assets/categoryImages/meat.png'),
+  water: require('../../assets/categoryImages/water.png'),
+};
+
+// Fallback image for a product card when its remote image is empty or broken.
+const productFallback = require('../../assets/categoryImages/groceries.png');
+
+// Background colors for each category image (cycles through these)
+const CATEGORY_COLORS = [
+  '#fbe6cf04', // Warm peachy
+  '#ffe7e705', // Soft green
+  '#affdbc05', // Light pink
+  '#90e7ef04', // Mint green
+  '#FEF7D6', // Light yellow
+  '#F3EAD6', // Warm beige
+];
+
+// Static fallback list for "Explore Categories" — shown while the API loads or if it fails.
+const STATIC_CATEGORIES = [
+  { id: 'c1', label: 'Groceries', fallback: CATEGORY_ICONS.groceries },
+  { id: 'c2', label: 'Vegetables', fallback: CATEGORY_ICONS.vegetables },
+  { id: 'c3', label: 'Meat', fallback: CATEGORY_ICONS.meat },
+  { id: 'c4', label: 'Water', fallback: CATEGORY_ICONS.water },
+];
+
+// Pick a bundled fallback icon for an API subcategory by matching its name.
+const fallbackIconFor = name => {
+  const n = (name || '').toLowerCase();
+  if (n.includes('water')) return CATEGORY_ICONS.water;
+  if (n.includes('meat')) return CATEGORY_ICONS.meat;
+  if (n.includes('vegetable')) return CATEGORY_ICONS.vegetables;
+  return CATEGORY_ICONS.groceries;
+};
+
+const FAST_SELLING = [
+  { id: 'f1', name: 'Beetroot', image: require('../../assets/fastSelling/beatroot.png'), tint: '#F8E1EC', rating: 4.2, price: 99, mrp: 149, off: 34 },
+  { id: 'f2', name: 'Banana', image: require('../../assets/fastSelling/bananaa.png'), tint: '#FEF7D6', rating: 4.2, price: 99, mrp: 149, off: 34 },
+  { id: 'f3', name: 'Tender Coconut', image: require('../../assets/fastSelling/coconut.png'), tint: '#EAF5E6', rating: 4.2, price: 99, mrp: 149, off: 34 },
+];
+
+const TOP_RATED = [
+  { id: 't1', name: 'High Protein Atta', image: require('../../assets/topRated/atta.png'), tint: '#F3EAD6', rating: 4.5, price: 299, mrp: 399, off: 25 },
+  { id: 't2', name: 'Roasted Chana', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.6, price: 249, mrp: 320, off: 22 },
+  { id: 't3', name: 'Kurkure Masala', image: require('../../assets/topRated/kurkure.png'), tint: '#FDE7D6', rating: 4.3, price: 20, mrp: 25, off: 20 },
+  { id: 't4', name: 'Tender Coconut', image: require('../../assets/topRated/coconut.png'), tint: '#EAF5E6', rating: 4.4, price: 99, mrp: 149, off: 34 },
+];
+
+// Recently watched: shown as a 2-column grid below Top Rated Products.
+const RECENTLY_WATCHED = [
+  { id: 'r1', name: 'Aashirvaad Superior MP Chakki Atta', image: require('../../assets/topRated/atta.png'), tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+  { id: 'r2', name: 'Kedar Fab Women Silk Blend Kurta', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+  { id: 'r3', name: 'Amul Organic Atta (Whole Wheat)', image: require('../../assets/topRated/atta.png'), tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+  { id: 'r4', name: 'Men Regular Fit Solid Spread Collar', image: require('../../assets/topRated/kurkure.png'), tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+  { id: 'r5', name: 'Pillsbury Gold Sharbati Atta', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+  { id: 'r6', name: 'Organic Tattva Wheat Organic', image: require('../../assets/topRated/coconut.png'), tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
+];
+
+const SectionHeader = ({ title }) => (
+  <View style={styles.sectionHeaderContainer}>
+    <Text style={styles.sectionTitle}>{title}</Text>
+    <View style={styles.sectionDivider} />
+  </View>
+);
+
+const CategoryCard = ({ item, onPress }) => {
+  const [imgError, setImgError] = useState(false);
+  // Prefer the remote API image; fall back to the bundled icon if it's empty or fails to load.
+  const source = item.uri && !imgError ? (typeof item.uri === 'string' ? { uri: item.uri } : item.uri) : item.fallback;
+  return (
+    <TouchableOpacity style={styles.categoryItem} activeOpacity={0.8} onPress={onPress}>
+      <View style={[styles.categoryCircle, { backgroundColor: item.tint }]}>
+        <Image
+          source={source}
+          style={styles.categoryImage}
+          resizeMode="cover"
+          onError={() => setImgError(true)}
+        />
+      </View>
+      <Text style={styles.categoryLabel} numberOfLines={1}>
+        {item.label}
+      </Text>
+    </TouchableOpacity>
+  );
+};
+
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource }) => {
+  const [imgError, setImgError] = useState(false);
+  // Remote product image when present/valid, else the bundled grocery fallback.
+  const source = item.image && !imgError ? item.image : productFallback;
+  return (
+  <TouchableOpacity
+    style={[styles.productCard, style]}
+    activeOpacity={0.9}
+    onPress={() => onOpen && onOpen(item)}
+  >
+    {/* Image + overlays */}
+    <View style={[styles.productImage, { backgroundColor: item.tint }]}>
+      <Image
+        source={source}
+        style={styles.productImageInner}
+        resizeMode="cover"
+        onError={() => setImgError(true)}
+      />
+
+      <View style={styles.ratingBadge}>
+        <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
+        <Text style={styles.ratingStar}>★</Text>
+      </View>
+
+      <WishlistHeart
+        entry={toWishlistEntry(item, wishlistSource)}
+        buttonStyle={styles.wishlistBtn}
+        iconStyle={styles.wishlistIcon}
+      />
+
+      {/* ADD / quantity control — bottom-right, opposite the rating badge.
+          onAdd/onDec are bound to this product by the parent (which opens the
+          variant picker for multi-quantity items). */}
+      <View style={styles.addOnImage}>
+        {qty > 0 ? (
+          <View style={styles.qtyStepper}>
+            <TouchableOpacity
+              style={styles.qtyBtn}
+              activeOpacity={0.7}
+              onPress={() => onDec && onDec()}
+            >
+              <Text style={styles.qtySign}>−</Text>
+            </TouchableOpacity>
+            <Text style={styles.qtyValue}>{qty}</Text>
+            <TouchableOpacity
+              style={styles.qtyBtn}
+              activeOpacity={0.7}
+              onPress={() => onAdd && onAdd()}
+            >
+              <Text style={styles.qtySign}>＋</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.addBtn}
+            activeOpacity={0.8}
+            onPress={() => onAdd && onAdd()}
+          >
+            <Text style={styles.addBtnText}>ADD</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+
+    {/* Name */}
+    <Text style={styles.productName} numberOfLines={1}>
+      {item.name}
+    </Text>
+
+    {/* Price */}
+    <View style={styles.priceBlock}>
+      <View style={styles.priceLine}>
+        <Text style={styles.price}>₹{item.price}</Text>
+        <Text style={styles.mrp}>MRP ₹{item.mrp}</Text>
+      </View>
+      <Text style={styles.off}>{item.off}% OFF</Text>
+    </View>
+  </TouchableOpacity>
+  );
+};
+
+// Map a grouped /getitemslist row into the ProductCard shape, pricing from its
+// first quantity variant (keeps the full `quantities` for later selection).
+// Use item_name as id for consistency with Add More items
+const toGroceryProduct = (it, rating, minimumOrder = 0) => {
+  const q = (it.quantities && it.quantities[0]) || {};
+  return {
+    id: it.item_name, // Use item_name for consistency with cart lookups
+    name: it.item_name,
+    image: it.item_image ? { uri: it.item_image } : null,
+    tint: '#EAF5E6',
+    rating: Number(rating) || 4.2,
+    price: Number(q.selling_price) || 0,
+    mrp: Number(q.actual_price) || 0,
+    off: Number(q.discount_percentage) || 0,
+    measurement: q.measurement_type || '',
+    // Fields consumed by ProductDetails: pack size, description and veg flag.
+    sub: q.measurement_type || '',
+    description: it.item_description || '',
+    veg: String(it.filter_one || '').toLowerCase().includes('non')
+      ? false
+      : true,
+    // Real pack size, so the cart shows the actual measurement (not a hashed one)
+    // and doesn't rescale the price.
+    quantity: q.measurement_type || '',
+    quantities: it.quantities || [],
+    // Backend identifiers carried through so Place Order can build the order +
+    // sub-order rows (order_lst_t / sub_orders_items_t) for this product.
+    item_id: it.item_id,
+    item_name: it.item_name, // Include for consistency
+    item_image: it.item_image || '',
+    item_description: it.item_description || '',
+    category_id: it.category_id,
+    category_name: it.category_name || '',
+    sub_category_id: it.sub_category_id,
+    sub_category_name: it.sub_category_name || '',
+    shop_id: it.shop_id,
+    filter_one: it.filter_one || '',
+    admin_percentage: it.admin_percentage,
+    minimum_order: minimumOrder,
+    // Include category field for cart grouping (look up canonical category by sub_category_id)
+    category: getCategoryName(it),
+  };
+};
+
+const GroceryScreen = ({ 
+  cart = {}, 
+  onAdd, 
+  onDec, 
+  onRemove, 
+  onClear, 
+  customer, 
+  location, 
+  onOpenProfileScreen 
+}) => {
+  const [showProducts, setShowProducts] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState('c1');
+  // "Explore Categories" fetched from the backend (subcategories of daily essentials).
+  const [subCategories, setSubCategories] = useState([]);
+  // Promo banners fetched from the backend (banners_lst_t for this location).
+  const [banners, setBanners] = useState([]);
+  // Products of GROCERY_SHOP_NAME -> Fast selling / Top Rated / Recently Watched.
+  const [shopItems, setShopItems] = useState([]);
+  const [shopRating, setShopRating] = useState(4.2);
+  // The grocery shop's items table — carried onto each product's wishlist entry.
+  const [shopTable, setShopTable] = useState('');
+  // Grocery shop's minimum order requirement
+  const [shopMinimumOrder, setShopMinimumOrder] = useState(0);
+  // Search bar state
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Filtered products based on search query
+  const getFilteredProducts = (products) => {
+    if (!searchQuery.trim()) return products;
+    const query = searchQuery.toLowerCase();
+    return products.filter(product =>
+      product.name.toLowerCase().includes(query) ||
+      (product.category_name && product.category_name.toLowerCase().includes(query)) ||
+      (product.sub_category_name && product.sub_category_name.toLowerCase().includes(query))
+    );
+  };
+
+  // Filtered categories based on search query
+  const getFilteredCategories = (categories) => {
+    if (!searchQuery.trim()) return categories;
+    const query = searchQuery.toLowerCase();
+    return categories.filter(cat =>
+      cat.label.toLowerCase().includes(query)
+    );
+  };
+  // Variant picker: the product whose quantities are being chosen, + the selection.
+  const [variantProduct, setVariantProduct] = useState(null);
+  const [selectedVariant, setSelectedVariant] = useState(null);
+  // Product whose details modal is open (Fast selling / Top Rated / Recently Watched).
+  const [detailProduct, setDetailProduct] = useState(null);
+  // True until the screen's first data loads, so we can show a spinner instead of
+  // the static demo categories/products in the meantime.
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    const subP = getSubCategories(GROCERY_CATEGORY_ID, LOCATION_ID)
+      .then(list => {
+        if (!cancelled) {
+          setSubCategories(list);
+          // Initialize the category mapping for all screens
+          setCategoryMap(list);
+        }
+      })
+      .catch(e => console.log('[GROCERY] getSubCategories error:', e.message));
+    const bannerP = getBanners(LOCATION_ID)
+      .then(list => {
+        if (!cancelled) setBanners(list);
+      })
+      .catch(e => console.log('[GROCERY] getBanners error:', e.message));
+    // Load the grocery shop's products for the three product sections.
+    const shopP = getShopList({ shopIds: 0, categoryId: GROCERY_CATEGORY_ID, locationId: LOCATION_ID })
+      .then(shops => {
+        const shop =
+          shops.find(s => s.shop_name === GROCERY_SHOP_NAME) ||
+          shops.find(s => s.shop_items_tb_nm);
+        if (!shop) return undefined;
+        if (!cancelled) {
+          setShopRating(Number(shop.shop_rating) || 4.2);
+          setShopTable(shop.shop_items_tb_nm || '');
+          setShopMinimumOrder(Number(shop.minimum_order) || 0);
+        }
+        return getItemsList(shop.shop_items_tb_nm, shop.shop_id).then(items => {
+          if (!cancelled) setShopItems(items);
+        });
+      })
+      .catch(e => console.log('[GROCERY] shop items error:', e.message));
+
+    // Once all three initial fetches settle, drop the loading spinner.
+    Promise.allSettled([subP, bannerP, shopP]).then(() => {
+      if (!cancelled) setLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Real products from the grocery shop, differentiated by sort per section;
+  // fall back to the static demo arrays while the API loads / if none exist.
+  const mappedProducts = shopItems.map(it => toGroceryProduct(it, shopRating, shopMinimumOrder));
+  const fastSellingItems = mappedProducts.length
+    ? [...mappedProducts].sort((a, b) => b.off - a.off)
+    : FAST_SELLING;
+  const topRatedItems = mappedProducts.length
+    ? [...mappedProducts].sort((a, b) => b.price - a.price)
+    : TOP_RATED;
+  const recentlyWatchedItems = mappedProducts.length ? mappedProducts : RECENTLY_WATCHED;
+
+  // API subcategories mapped into card items; fall back to the static list while
+  // loading or if the fetch fails. Each card also has a bundled `fallback` icon
+  // used when its remote image is empty/broken.
+  const categoryItems = subCategories.length
+    ? subCategories.map((c, index) => ({
+        id: c.sub_category_id ?? c.id,
+        label: c.sub_category_name,
+        uri: c.sub_category_image ? { uri: c.sub_category_image } : null,
+        fallback: fallbackIconFor(c.sub_category_name),
+        tint: CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+        // Ids used to fetch this category's data on tap.
+        subCategoryId: c.sub_category_id,
+        categoryId: c.category_id,
+        shopIds: c.shop_id, // GROUP_CONCAT of shop ids in this subcategory
+      }))
+    : STATIC_CATEGORIES.map((c, index) => ({ ...c, uri: null, tint: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }));
+  // Tapped Explore Category -> its shops listing (CategoryShops).
+  const [showCategoryShops, setShowCategoryShops] = useState(false);
+  const [selectedCategoryTitle, setSelectedCategoryTitle] = useState('');
+  const [selectedShopIds, setSelectedShopIds] = useState(null);
+  const [selectedShopCategoryId, setSelectedShopCategoryId] = useState(null);
+  // Grocery & Vegetables skip the shops list and open their products directly,
+  // with a left sidebar of the category's shop filter_names (from /getshoplist).
+  const [showCategoryItems, setShowCategoryItems] = useState(false);
+  const [categoryItemsTitle, setCategoryItemsTitle] = useState('');
+  const [categoryItemsSubId, setCategoryItemsSubId] = useState(null);
+  const [categoryItemsShopIds, setCategoryItemsShopIds] = useState(null);
+  const [categoryItemsCategoryId, setCategoryItemsCategoryId] = useState(null);
+
+  // Split the fetched banners into their UI slots for this (daily essentials) tab.
+  // Each falls back to its bundled image (via BannerCarousel) when none exist.
+  const mainBanners = filterBanners(banners, {
+    type: BANNER_TYPE.MAIN,
+    categoryId: BANNER_CATEGORY.DAILY_ESSENTIALS,
+  });
+  const offerBanners = filterBanners(banners, {
+    type: BANNER_TYPE.OFFER,
+    categoryId: BANNER_CATEGORY.DAILY_ESSENTIALS,
+  });
+
+  const openProducts = catId => {
+    setSelectedCategory(catId);
+    setShowProducts(true);
+  };
+
+  // Water is an exclusive cart: adding a non-water item while water tins are in
+  // the cart (or vice versa) prompts to clear first.
+  const guardedAdd = (item, variant) => {
+    const incomingWater = (item.category || '') === 'Water';
+    const entries = Object.values(cart);
+    const conflict = entries.some(
+      e => ((e.item.category || '') === 'Water') !== incomingWater,
+    );
+    if (conflict) {
+      Alert.alert(
+        'Clear cart?',
+        'Your cart has water items. Do you want to clear the cart and add this item?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'OK',
+            onPress: () => {
+              onClear && onClear();
+              onAdd && onAdd(item, variant);
+            },
+          },
+        ],
+      );
+    } else {
+      onAdd && onAdd(item, variant);
+    }
+  };
+
+  // --- Variant (quantity) selection for multi-quantity products ---------------
+  // A product with >1 quantity stores each variant separately in the cart under
+  // a `${product.id}::${variant.id}` key, so sizes don't collapse into one line.
+  const isMultiVariant = p => Array.isArray(p.quantities) && p.quantities.length > 1;
+
+  // Total units of a product across all its variants (single items: its own id).
+  // Resolved through the shared helper so it matches every other screen's cart.
+  const qtyForProduct = p => qtyOf(cart, p);
+
+  // Build a cart line for one chosen variant and add it. The context merges the
+  // variant's price/size/name and keys the line canonically (`${base}::${id}`).
+  const addVariant = (p, q) => guardedAdd(p, q);
+
+  // ADD tap: multi-quantity -> open picker; otherwise add the product directly.
+  const handleAddProduct = p => {
+    if (isMultiVariant(p)) {
+      // Close the details modal first so the variant picker isn't stacked under it.
+      setDetailProduct(null);
+      setVariantProduct(p);
+      setSelectedVariant(null);
+    } else {
+      guardedAdd(p);
+    }
+  };
+
+  // "-" on a product removes one unit of its first in-cart variant (or the single
+  // line). The shared helper resolves the exact storage key to decrement.
+  const handleDecProduct = p => {
+    const key = findCartKey(cart, p);
+    if (key) onDec && onDec(key);
+  };
+
+  // Explore Category tap. Grocery & Vegetables jump straight to their products
+  // (items from every shop tagged with that subcategory); the others open their
+  // shops listing (CategoryShops) from shop_list_t.
+  const openCategory = cat => {
+    console.log('[GROCERY] category tapped:', {
+      label: cat.label,
+      subCategoryId: cat.subCategoryId,
+      categoryId: cat.categoryId,
+      shopIds: cat.shopIds,
+    });
+    const name = String(cat.label || '').trim().toLowerCase();
+    if (name === 'grocery' || name === 'vegetables') {
+      setCategoryItemsTitle(cat.label);
+      setCategoryItemsSubId(cat.subCategoryId);
+      setCategoryItemsShopIds(cat.shopIds);
+      setCategoryItemsCategoryId(cat.categoryId);
+      setShowCategoryItems(true);
+      return;
+    }
+    setSelectedCategoryTitle(cat.label);
+    setSelectedShopIds(cat.shopIds);
+    setSelectedShopCategoryId(cat.categoryId);
+    setShowCategoryShops(true);
+  };
+
+  return (
+    <SafeAreaView style={styles.safeContainer} edges={['bottom']}>
+      <View style={styles.content}>
+      {/* SEARCH BAR */}
+      <View style={styles.searchBarContainer}>
+        <AnimatedSearchInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholders={[
+            'Search for items...',
+            'Find grocery stores...',
+            'Browse vegetables...',
+            'Discover deals...',
+          ]}
+          style={styles.searchBar}
+        />
+      </View>
+
+      {/* Colored strip is only half the banner height; the banner (next sibling)
+          is pulled up over it so it sits 50% inside the strip and 50% below. */}
+      <View style={styles.bannerContainer} />
+      {/* Promo banners from the backend; tapping one opens products with no
+          category selected. Falls back to the bundled EVERYDAY ESSENTIALS
+          banner while the API loads or if none exist for this location. */}
+      <View style={styles.bannerFloat}>
+        <BannerCarousel
+          banners={mainBanners}
+          fallback={everydayEssentials}
+          imageStyle={styles.banner}
+          onPress={() => openProducts(null)}
+          dotColor={TEAL}
+        />
+      </View>
+
+      {/* Everyday Essentials products (demo.jpeg) */}
+      <GroceryProductsScreen
+        visible={showProducts}
+        categoryId={GROCERY_CATEGORY_ID}
+        locationId={LOCATION_ID}
+        onClose={() => setShowProducts(false)}
+        cart={cart}
+        onAdd={guardedAdd}
+        onDec={onDec}
+        onRemove={onRemove}
+        customer={customer}
+        location={location}
+        onNavigateToWishlist={onOpenProfileScreen}
+      />
+
+      {/* Tapped category -> its shops in that category (shop_list_t) */}
+      <CategoryShops
+        visible={showCategoryShops}
+        title={selectedCategoryTitle}
+        shopIds={selectedShopIds}
+        categoryId={selectedShopCategoryId}
+        locationId={LOCATION_ID}
+        onClose={() => setShowCategoryShops(false)}
+        cart={cart}
+        onAdd={guardedAdd}
+        onDec={onDec}
+        onRemove={onRemove}
+        customer={customer}
+        location={location}
+        onNavigateToWishlist={onOpenProfileScreen}
+      />
+
+      {/* Grocery / Vegetables -> their products directly (all shops, no shop step) */}
+      <GroceryItems
+        visible={showCategoryItems}
+        title={categoryItemsTitle}
+        subCategoryId={categoryItemsSubId}
+        shopIds={categoryItemsShopIds}
+        categoryId={categoryItemsCategoryId}
+        locationId={LOCATION_ID}
+        onClose={() => setShowCategoryItems(false)}
+        cart={cart}
+        onAdd={guardedAdd}
+        onDec={onDec}
+        onRemove={onRemove}
+        customer={customer}
+        location={location}
+        onNavigateToWishlist={onOpenProfileScreen}
+      />
+
+      {loading ? (
+        // Still fetching — spinner instead of the static demo categories/products.
+        <View style={styles.loader}>
+          <ActivityIndicator size="large" color={TEAL} />
+        </View>
+      ) : (
+        <>
+      {/* Explore Categories */}
+      <SectionHeader title="Explore All Stores" />
+      {Array.from({ length: Math.ceil(getFilteredCategories(categoryItems).length / 3) }).map((_, pageIndex) => (
+        <ScrollView
+          key={pageIndex}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryRow}
+        >
+          {getFilteredCategories(categoryItems).slice(pageIndex * 3, (pageIndex + 1) * 3).map(item => (
+            <CategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
+          ))}
+        </ScrollView>
+      ))}
+
+      {/* Fast selling Products */}
+      <SectionHeader title="Fast selling Products" />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.productRow}
+      >
+        {getFilteredProducts(fastSellingItems).map(item => (
+          <ProductCard
+            key={item.id}
+            item={item}
+            qty={qtyForProduct(item)}
+            onAdd={() => handleAddProduct(item)}
+            onDec={() => handleDecProduct(item)}
+            onOpen={setDetailProduct}
+            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+          />
+        ))}
+      </ScrollView>
+
+      {/* Offer banners (banner_type 3) below Fast selling Products; falls back to
+          the bundled Fresh Groceries banner while the API loads or if none exist. */}
+      <BannerCarousel
+        banners={offerBanners}
+        fallback={freshBanner}
+        imageStyle={styles.freshBanner}
+        dotColor={TEAL}
+      />
+
+      {/* Top Rated Products */}
+      <SectionHeader title="Top Rated Products" />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.productRow}
+      >
+        {getFilteredProducts(topRatedItems).map(item => (
+          <ProductCard
+            key={item.id}
+            item={item}
+            qty={qtyForProduct(item)}
+            onAdd={() => handleAddProduct(item)}
+            onDec={() => handleDecProduct(item)}
+            onOpen={setDetailProduct}
+            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+          />
+        ))}
+      </ScrollView>
+
+      {/* Recently Watched (2-column grid) */}
+      <SectionHeader title="Recently Watched" />
+      <View style={styles.recentGrid}>
+        {getFilteredProducts(recentlyWatchedItems).map(item => (
+          <ProductCard
+            key={item.id}
+            item={item}
+            qty={qtyForProduct(item)}
+            onAdd={() => handleAddProduct(item)}
+            onDec={() => handleDecProduct(item)}
+            onOpen={setDetailProduct}
+            style={styles.recentCard}
+            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+          />
+        ))}
+      </View>
+        </>
+      )}
+
+      {/* Need Help? card (end of screen) */}
+      <ImageBackground
+        source={homeBottomCardBg}
+        style={styles.helpCard}
+        imageStyle={styles.helpCardImage}
+        resizeMode="stretch"
+      >
+        <View style={styles.helpLeft}>
+          <Text style={styles.helpIcon}>🎧</Text>
+          <View style={styles.helpLeftText}>
+            <Text style={styles.helpTitle}>Need Help?</Text>
+            <Text style={styles.helpSubtitle}>
+              For any queries or support,{'\n'}feel free to contact us.
+            </Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.helpRight}
+          activeOpacity={0.7}
+          onPress={() => {
+            // Open a WhatsApp chat with the owner's number (digits only, incl. 91).
+            const phone = '919182733886';
+            Linking.openURL(`whatsapp://send?phone=${phone}`).catch(() =>
+              Linking.openURL(`https://wa.me/${phone}`).catch(() =>
+                Alert.alert(
+                  'WhatsApp not available',
+                  'Please install WhatsApp to chat with us.',
+                ),
+              ),
+            );
+          }}
+        >
+          <Text style={styles.helpPhoneIcon}>📞</Text>
+          <View>
+            <Text style={styles.helpOwnerLabel}>Owner</Text>
+            <Text style={styles.helpOwnerName}>Ch. Rajesh</Text>
+            <Text style={styles.helpPhone}>+ 91 9182733886</Text>
+          </View>
+        </TouchableOpacity>
+      </ImageBackground>
+
+      {/* Variant (quantity) picker — shown for multi-quantity products. Mirrors
+          the food-item size picker: choose a size, then add that variant. */}
+      {variantProduct && isMultiVariant(variantProduct) && (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          onRequestClose={() => setVariantProduct(null)}
+        >
+          <View style={styles.variantOverlay}>
+            <View style={styles.variantSheet}>
+              <View style={styles.variantHeader}>
+                <Text style={styles.variantTitle} numberOfLines={1}>
+                  {variantProduct.name}
+                </Text>
+                <TouchableOpacity activeOpacity={0.7} onPress={() => setVariantProduct(null)}>
+                  <Text style={styles.variantClose}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView style={styles.variantList}>
+                {variantProduct.quantities.map(q => {
+                  const selected = selectedVariant?.id === q.id;
+                  return (
+                    <TouchableOpacity
+                      key={q.id}
+                      style={[styles.variantOption, selected && styles.variantOptionSelected]}
+                      activeOpacity={0.8}
+                      onPress={() => setSelectedVariant(q)}
+                    >
+                      <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
+                        {selected && <Text style={styles.variantRadioTick}>✓</Text>}
+                      </View>
+                      <View style={styles.variantInfo}>
+                        <Text style={styles.variantMeasure}>{q.measurement_type}</Text>
+                        {Number(q.discount_percentage) > 0 && (
+                          <View style={styles.variantPriceRow}>
+                            <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
+                            <Text style={styles.variantOff}>{q.discount_percentage}% OFF</Text>
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.variantPrice}>₹{q.selling_price}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+
+              <TouchableOpacity
+                style={[styles.variantAddBtn, !selectedVariant && styles.variantAddBtnOff]}
+                activeOpacity={0.85}
+                disabled={!selectedVariant}
+                onPress={() => {
+                  addVariant(variantProduct, selectedVariant);
+                  setVariantProduct(null);
+                  setSelectedVariant(null);
+                }}
+              >
+                <Text style={styles.variantAddText}>Add to Cart</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      )}
+
+      {/* Product details — opened by tapping a Fast selling / Top Rated /
+          Recently Watched card. onAdd/onDec defer to the variant-aware cart
+          handlers (multi-quantity products open the picker instead). */}
+      <ProductDetails
+        visible={!!detailProduct}
+        product={detailProduct}
+        wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+        onClose={() => setDetailProduct(null)}
+        onOpen={setDetailProduct}
+        cart={cart}
+        onAdd={guardedAdd}
+        onDec={onDec}
+        onAddVariant={addVariant}
+        cartEntries={Object.values(cart)}
+        cartCount={Object.values(cart).reduce((s, e) => s + e.qty, 0)}
+        cartTotal={Object.values(cart).reduce((s, e) => s + (Number(e.item.price) || 0) * e.qty, 0)}
+        onCartPress={() => {}}
+      />
+      </View>
+    </SafeAreaView>
+  );
+};
+
+export default GroceryScreen;
+
+const TEAL = '#0E7C9D';
+const GREEN = '#2E8B4A';
+
+const styles = StyleSheet.create({
+  safeContainer: {
+    flex: 1,
+    backgroundColor : '#ffffffff'
+  },
+  content: {
+    paddingTop: 0,
+    backgroundColor: '#FFFFFF',
+  },
+  loader: {
+    paddingVertical: hp('14%'),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  // ---- Banner (unchanged) ----
+  banner: {
+    width: wp('95%'),
+    height: wp('35%'),
+    borderRadius: 16,
+    alignSelf: 'center',
+    borderWidth: 1,
+    borderColor: TEAL,
+  },
+  // Colored strip behind the top half of the banner (half the banner height).
+  bannerContainer: {
+    backgroundColor: '#8fccdb',
+    height: wp('17.5%'),
+  },
+  // Banner is pulled up by half its height so it straddles the strip's bottom
+  // edge: top half over the colored strip, bottom half (and dots) below it.
+  bannerFloat: {
+    marginTop: wp('-17.5%'),
+    marginBottom: wp('5%'),
+  },
+
+  // ---- Search Bar ----
+  searchBarContainer: {
+    paddingHorizontal: wp('2.6%'),
+    paddingBottom: hp('2%'),
+    paddingTop: hp('0%'),
+    backgroundColor: '#8fccdb',
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: '#b9b9b9ff',
+  },
+  searchIcon: {
+    fontSize: 18,
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#333333',
+    paddingVertical: 0,
+  },
+
+  // ---- Section header ----
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    marginTop: 18,
+    marginBottom: 12,
+    // paddingHorizontal: wp('4%'),
+  },
+
+  // ---- Section header with divider ----
+  sectionHeaderContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: wp('4%'),
+    marginTop: 18,
+    marginBottom: 12,
+  },
+  sectionDivider: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#E0E0E0',
+    marginLeft: 12,
+    marginTop: hp('1%')
+  },
+
+  // ---- Explore Categories ----
+  categoryGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    paddingHorizontal: wp('4%'),
+    justifyContent: 'space-between',
+  },
+  categoryRowContainer: {
+    flexDirection: 'column',
+  },
+  categoryPage: {
+    width: wp('100%'),
+    flexDirection: 'row',
+    paddingHorizontal: wp('4%'),
+    alignItems: 'flex-start',
+  },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingHorizontal: wp('4%'),
+    paddingVertical: hp('1%'),
+  },
+  categoryItem: {
+    alignItems: 'center',
+    width: wp('38%'),
+    marginRight: wp('3%'),
+    marginBottom: hp('0%'),
+  },
+  categoryCircle: {
+    width: wp('38%'),
+    height: wp('22%'),
+    alignItems: 'center',
+  },
+  categoryImage: {
+    width: '100%',
+    height: '100%',
+    // borderWidth: 1,
+    // borderColor: '#d8d8d8ff',
+    // borderRadius: wp('3%'),
+    // backgroundColor: '#7dc4ffab'
+    // borderRadius: wp('17%') / 2,
+
+    borderRadius: wp('2%')
+  },
+  categoryLabel: {
+    fontSize: 12,
+    color: '#333333',
+    marginTop: 8,
+    fontWeight: '500',
+  },
+
+  // ---- Product row / card ----
+  productRow: {
+    paddingHorizontal: wp('4%'),
+    paddingVertical: 2,
+  },
+
+  // ---- Recently Watched (2-column grid) ----
+  recentGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    paddingHorizontal: wp('4%'),
+  },
+  recentCard: {
+    width: '48%',
+    marginRight: 0,
+    marginBottom: 14,
+  },
+
+  // ---- Need Help? card (end of screen) ----
+  helpCard: {
+    width: wp('92%'),
+    aspectRatio: 1572 / 504,
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: hp('2%'),
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: wp('5%'),
+  },
+  helpCardImage: {
+    borderRadius: 16,
+  },
+  helpLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  helpIcon: {
+    fontSize: wp('7%'),
+    marginRight: 8,
+  },
+  helpLeftText: {
+    flexShrink: 1,
+  },
+  helpTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0E7C9D',
+  },
+  helpSubtitle: {
+    fontSize: 10,
+    color: '#5A6A6E',
+    marginTop: 2,
+  },
+  helpRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
+  helpPhoneIcon: {
+    fontSize: wp('6%'),
+    marginRight: 6,
+  },
+  helpOwnerLabel: {
+    fontSize: 10,
+    color: '#5A6A6E',
+  },
+  helpOwnerName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  helpPhone: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0E7C9D',
+    marginTop: 1,
+  },
+  productCard: {
+    width: wp('36%'),
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#EFEFEF',
+    padding: 8,
+    marginRight: 12,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  productImage: {
+    width: '100%',
+    height: wp('28%'),
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  productEmoji: {
+    fontSize: wp('14%'),
+  },
+  productImageInner: {
+    width: '100%',
+    height: '100%',
+  },
+  addOnImage: {
+    position: 'absolute',
+    right: wp('1.5%'),
+    bottom: hp('0.6%'),
+  },
+  ratingBadge: {
+    position: 'absolute',
+    left: wp('1.5%'),
+    bottom: hp('0.6%'),
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E8F5E9',
+    borderRadius: wp('2%'),
+    paddingHorizontal: wp('1.6%'),
+    paddingVertical: hp('0.3%'),
+  },
+  ratingText: {
+    fontSize: wp('2.9%'),
+    fontWeight: '700',
+    color: '#2E7D32',
+  },
+  ratingStar: {
+    fontSize: wp('2.7%'),
+    color: '#2E7D32',
+    marginLeft: wp('0.6%'),
+  },
+  wishlistBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: wp('7%'),
+    height: wp('7%'),
+    borderRadius: wp('7%') / 2,
+    backgroundColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  wishlistIcon: {
+    width: wp('4%'),
+    height: wp('4%'),
+    tintColor: '#9E9E9E',
+  },
+  productName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1A1A1A',
+    marginTop: 8,
+  },
+  priceBlock: {
+    marginTop: 6,
+  },
+  priceLine: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+  },
+  price: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  mrp: {
+    fontSize: 11,
+    color: '#9E9E9E',
+    textDecorationLine: 'line-through',
+    marginLeft: 4,
+  },
+  off: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: GREEN,
+    marginTop: 2,
+  },
+  addBtn: {
+    borderWidth: 1,
+    borderColor: GREEN,
+    borderRadius: 8,
+    paddingHorizontal: wp('3%'),
+    paddingVertical: hp('0.5%'),
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.15,
+    shadowRadius: 2,
+    elevation: 2,
+  },
+  addBtnText: {
+    fontSize: wp('2.8%'),
+    fontWeight: '700',
+    color: GREEN,
+  },
+  qtyStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: GREEN,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  qtyBtn: {
+    paddingHorizontal: wp('1.4%'),
+    paddingVertical: hp('0.45%'),
+  },
+  qtySign: {
+    fontSize: wp('2.8%'),
+    fontWeight: '700',
+    color: GREEN,
+  },
+  qtyValue: {
+    minWidth: wp('5%'),
+    textAlign: 'center',
+    fontSize: wp('3.2%'),
+    fontWeight: '700',
+    color: GREEN,
+  },
+
+  // ---- Fresh groceries banner ----
+  freshBanner: {
+    width: wp('92%'),
+    height: wp('23%'),
+    borderRadius: 14,
+    alignSelf: 'center',
+    marginTop: hp('4%'),
+  },
+
+  // ---- Variant (quantity) picker modal ----
+  variantOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    justifyContent: 'flex-end',
+  },
+  variantSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    paddingHorizontal: wp('5%'),
+    paddingTop: 16,
+    paddingBottom: hp('3%'),
+    maxHeight: hp('60%'),
+  },
+  variantHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  variantTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    marginRight: 12,
+  },
+  variantClose: {
+    fontSize: 18,
+    color: '#888888',
+    paddingHorizontal: 4,
+  },
+  variantList: {
+    flexGrow: 0,
+  },
+  variantOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#EEEEEE',
+    marginBottom: 10,
+  },
+  variantOptionSelected: {
+    borderColor: TEAL,
+    backgroundColor: '#E9F6FA',
+  },
+  variantRadio: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: '#C4C4C4',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  variantRadioOn: {
+    borderColor: TEAL,
+    backgroundColor: TEAL,
+  },
+  variantRadioTick: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  variantInfo: {
+    flex: 1,
+  },
+  variantMeasure: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#1A1A1A',
+  },
+  variantPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
+  },
+  variantMrp: {
+    fontSize: 12,
+    color: '#999999',
+    textDecorationLine: 'line-through',
+    marginRight: 8,
+  },
+  variantOff: {
+    fontSize: 12,
+    color: GREEN,
+    fontWeight: '700',
+  },
+  variantPrice: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    marginLeft: 10,
+  },
+  variantAddBtn: {
+    backgroundColor: TEAL,
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 6,
+  },
+  variantAddBtnOff: {
+    backgroundColor: '#BBBBBB',
+    opacity: 0.6,
+  },
+  variantAddText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+});
