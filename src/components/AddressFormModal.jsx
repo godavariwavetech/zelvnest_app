@@ -33,8 +33,29 @@ const ADDRESS_TYPES = ['Home', 'Work', 'Other'];
  * @param {object}   [props.initialCoords] { lat, lng } captured from GPS, if any.
  * @param {function} [props.onSaved]      Called after a successful save.
  */
-const AddressFormModal = ({ visible, onClose, customer, location, initialCoords, onSaved }) => {
+// Make a new address type unique so saving a NEW address never upserts over an
+// existing one (the backend keys on (customer_id, address_type)). 'Home' becomes
+// 'Home 2', 'Home 3', … if already taken.
+const uniqueType = (base, taken) => {
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base} ${n}`)) n++;
+  return `${base} ${n}`;
+};
+
+const AddressFormModal = ({
+  visible,
+  onClose,
+  customer,
+  location,
+  initialCoords,
+  initialAddress,
+  editAddress,
+  existingTypes = [],
+  onSaved,
+}) => {
   const customerId = customer?.customer_id;
+  const isEdit = !!editAddress;
 
   const [addressType, setAddressType] = useState('Home');
   const [name, setName] = useState('');
@@ -46,17 +67,30 @@ const AddressFormModal = ({ visible, onClose, customer, location, initialCoords,
   // Reset / prefill each time the sheet opens.
   useEffect(() => {
     if (!visible) return;
+    if (editAddress) {
+      // Edit mode: prefill from the row being edited; keep its address_type so
+      // the save updates that same row in place.
+      setAddressType(editAddress.address_type || 'Home');
+      setName(editAddress.customer_name || customer?.customer_name || '');
+      setMobile(editAddress.customer_mobile_number || customer?.customer_mobile_number || '');
+      setFullAddress(editAddress.full_address || '');
+      setCoords({
+        lat: String(editAddress.customer_latitude || USER_LAT),
+        lng: String(editAddress.customer_longitude || USER_LNG),
+      });
+      return;
+    }
     setAddressType('Home');
     setName(customer?.customer_name || '');
     setMobile(customer?.customer_mobile_number || '');
-    setFullAddress('');
+    setFullAddress(initialAddress || '');
     setCoords(
       initialCoords || {
         lat: String(location?.location_latitude || USER_LAT),
         lng: String(location?.location_longitude || USER_LNG),
       },
     );
-  }, [visible, initialCoords, customer, location]);
+  }, [visible, initialCoords, initialAddress, editAddress, customer, location]);
 
   const handleSave = async () => {
     if (!customerId) {
@@ -69,11 +103,15 @@ const AddressFormModal = ({ visible, onClose, customer, location, initialCoords,
     }
     if (!fullAddress.trim()) return Alert.alert('Missing address', 'Please enter the full address.');
 
+    // Edit keeps the existing type (updates that row); a new address gets a
+    // collision-free type so it is inserted instead of replacing another.
+    const finalType = isEdit ? editAddress.address_type : uniqueType(addressType, existingTypes);
+
     const payload = {
       customer_id: customerId,
       customer_name: name.trim(),
       customer_mobile_number: mobile.trim(),
-      address_type: addressType,
+      address_type: finalType,
       full_address: fullAddress.trim(),
       customer_latitude: coords.lat || '0',
       customer_longitude: coords.lng || '0',
@@ -101,7 +139,7 @@ const AddressFormModal = ({ visible, onClose, customer, location, initialCoords,
       >
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={styles.title}>Enter Address</Text>
+            <Text style={styles.title}>{isEdit ? 'Edit Address' : 'Enter Address'}</Text>
             <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
               <Text style={styles.close}>✕</Text>
             </TouchableOpacity>
@@ -109,23 +147,34 @@ const AddressFormModal = ({ visible, onClose, customer, location, initialCoords,
 
           <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <Text style={styles.fieldLabel}>Address type</Text>
-            <View style={styles.typeRow}>
-              {ADDRESS_TYPES.map(t => {
-                const active = addressType === t;
-                return (
-                  <TouchableOpacity
-                    key={t}
-                    style={[styles.typeOption, active && styles.typeOptionActive]}
-                    activeOpacity={0.8}
-                    onPress={() => setAddressType(t)}
-                  >
-                    <Text style={[styles.typeOptionText, active && styles.typeOptionTextActive]}>
-                      {t}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            {isEdit ? (
+              // Type is locked while editing so the update targets this same row.
+              <View style={styles.typeRow}>
+                <View style={[styles.typeOption, styles.typeOptionActive]}>
+                  <Text style={[styles.typeOptionText, styles.typeOptionTextActive]}>
+                    {addressType}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.typeRow}>
+                {ADDRESS_TYPES.map(t => {
+                  const active = addressType === t;
+                  return (
+                    <TouchableOpacity
+                      key={t}
+                      style={[styles.typeOption, active && styles.typeOptionActive]}
+                      activeOpacity={0.8}
+                      onPress={() => setAddressType(t)}
+                    >
+                      <Text style={[styles.typeOptionText, active && styles.typeOptionTextActive]}>
+                        {t}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
 
             <Text style={styles.fieldLabel}>Receiver name</Text>
             <TextInput
@@ -172,7 +221,9 @@ const AddressFormModal = ({ visible, onClose, customer, location, initialCoords,
             disabled={saving}
             onPress={handleSave}
           >
-            <Text style={styles.saveBtnText}>{saving ? 'Saving…' : 'Save Address'}</Text>
+            <Text style={styles.saveBtnText}>
+              {saving ? 'Saving…' : isEdit ? 'Update Address' : 'Save Address'}
+            </Text>
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>

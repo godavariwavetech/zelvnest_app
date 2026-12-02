@@ -24,10 +24,11 @@ import { placeOrder } from '../../api/orders';
 import { getAddresses } from '../../api/address';
 import { getSubCategories } from '../../api/categories';
 import { USER_LAT, USER_LNG, DEFAULT_LOCATION_ID } from '../../api/config';
-import AddressFormModal from '../../components/AddressFormModal';
 import HeartButton from '../../components/HeartButton';
+import Address from '../ProfileScreens/Address';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
 import { useGroceryCart } from '../../context/CartContext';
+import { useSelectedAddress } from '../../context/SelectedAddressContext';
 
 // "Add More" suggestions come from this grocery shop's catalog.
 const ADD_MORE_SHOP_ID = 79;
@@ -520,13 +521,12 @@ const DailyNeedsCart = ({
   // offers Online. Sent as order_lst_t.payment_type.
   const [paymentType, setPaymentType] = useState('COD');
   const [payMenuOpen, setPayMenuOpen] = useState(false);
-  // Saved delivery addresses (customer_delivery_address_t) + which one is chosen,
-  // plus the "Change address" picker modal.
+  // Saved delivery addresses (customer_delivery_address_t) + which one is chosen.
   const [addresses, setAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState(null);
-  const [addrModalOpen, setAddrModalOpen] = useState(false);
-  // "Add Address" form (shown from the empty-address state).
-  const [addrFormOpen, setAddrFormOpen] = useState(false);
+  // Full Address screen (pick an existing address or add a new one), opened from
+  // the "Change" link in Delivery Details.
+  const [addressScreenOpen, setAddressScreenOpen] = useState(false);
 
   // Collapses/expands each category's item list (keyed by category name).
   // Start with all collapsed (empty dict means we'll fill it as we render)
@@ -602,21 +602,34 @@ const DailyNeedsCart = ({
   // and raw customer rows use) so a session enriched from a profile row still
   // resolves an account instead of blocking checkout.
   const customerId = customer?.customer_id ?? customer?.id;
+  // App-wide selected delivery address (shared with Home header + Address screen).
+  const { selectedAddress: globalAddress, selectAddress: setGlobalAddress } = useSelectedAddress();
   const loadAddresses = useCallback(() => {
     if (!customerId) return;
     getAddresses(customerId)
       .then(list => {
         setAddresses(list);
-        setSelectedAddressId(prev =>
-          prev && list.some(a => a.id === prev) ? prev : list[0]?.id ?? null,
-        );
+        // Prefer the app-wide selected address, then the current local choice,
+        // else the first saved address.
+        setSelectedAddressId(prev => {
+          if (globalAddress?.id && list.some(a => a.id === globalAddress.id)) return globalAddress.id;
+          if (prev && list.some(a => a.id === prev)) return prev;
+          return list[0]?.id ?? null;
+        });
       })
       .catch(e => console.log('[CART] getAddresses error:', e.message));
-  }, [customerId]);
+  }, [customerId, globalAddress]);
 
   useEffect(() => {
     if (visible) loadAddresses();
   }, [visible, loadAddresses]);
+
+  // Keep the cart's choice in step if the app-wide selection changes elsewhere.
+  useEffect(() => {
+    if (globalAddress?.id && addresses.some(a => a.id === globalAddress.id)) {
+      setSelectedAddressId(globalAddress.id);
+    }
+  }, [globalAddress, addresses]);
 
   const selectedAddress =
     addresses.find(a => a.id === selectedAddressId) || addresses[0] || null;
@@ -1268,16 +1281,14 @@ const DailyNeedsCart = ({
           </View>
         )}
 
-        {/* Delivery details — from the customer's saved addresses. A "Change"
-            link appears when there's more than one address to pick from. */}
+        {/* Delivery details — from the customer's saved addresses. "Change" opens
+            the full Address screen to pick another address or add a new one. */}
         <View style={styles.card}>
           <View style={styles.deliveryHeader}>
             <Text style={styles.sectionTitle}>Delivery Details</Text>
-            {addresses.length > 1 && (
-              <TouchableOpacity activeOpacity={0.7} onPress={() => setAddrModalOpen(true)}>
-                <Text style={styles.changeLink}>Change</Text>
-              </TouchableOpacity>
-            )}
+            <TouchableOpacity activeOpacity={0.7} onPress={() => setAddressScreenOpen(true)}>
+              <Text style={styles.changeLink}>Change</Text>
+            </TouchableOpacity>
           </View>
 
           {selectedAddress ? (
@@ -1286,7 +1297,7 @@ const DailyNeedsCart = ({
                 icon={homeIcon}
                 title={selectedAddress.address_type || 'Address'}
                 subtitle={selectedAddress.full_address}
-                onPress={addresses.length > 1 ? () => setAddrModalOpen(true) : undefined}
+                onPress={() => setAddressScreenOpen(true)}
               />
               <View style={styles.rowDivider} />
               <RowLink
@@ -1303,7 +1314,7 @@ const DailyNeedsCart = ({
               <TouchableOpacity
                 style={styles.addAddressBtn}
                 activeOpacity={0.85}
-                onPress={() => setAddrFormOpen(true)}
+                onPress={() => setAddressScreenOpen(true)}
               >
                 <Text style={styles.addAddressBtnText}>＋ Add Address</Text>
               </TouchableOpacity>
@@ -1476,62 +1487,32 @@ const DailyNeedsCart = ({
         </TouchableOpacity>
         </View>
 
-      {/* Add Address form (opened from the empty-address state). */}
-      <AddressFormModal
-        visible={addrFormOpen}
-        onClose={() => setAddrFormOpen(false)}
-        customer={customer}
-        location={location}
-        onSaved={loadAddresses}
-      />
-
-      {/* Change delivery address picker — lists all saved addresses. */}
+      {/* Full Address screen — pick an existing address or add a new one via its
+          "Use this address" cards. Opened from the "Change" link above. */}
       <Modal
-        visible={addrModalOpen}
-        transparent
+        visible={addressScreenOpen}
         animationType="slide"
-        onRequestClose={() => setAddrModalOpen(false)}
+        onRequestClose={() => setAddressScreenOpen(false)}
+        statusBarTranslucent
       >
-        <TouchableOpacity
-          style={styles.addrOverlay}
-          activeOpacity={1}
-          onPress={() => setAddrModalOpen(false)}
-        >
-          <View style={styles.addrSheet}>
-            <Text style={styles.addrSheetTitle}>Select delivery address</Text>
-            <ScrollView style={styles.addrList} showsVerticalScrollIndicator={false}>
-              {addresses.map(a => {
-                const sel = a.id === selectedAddress?.id;
-                return (
-                  <TouchableOpacity
-                    key={a.id}
-                    style={[styles.addrOption, sel && styles.addrOptionSelected]}
-                    activeOpacity={0.8}
-                    onPress={() => {
-                      setSelectedAddressId(a.id);
-                      setAddrModalOpen(false);
-                    }}
-                  >
-                    <View style={[styles.addrRadio, sel && styles.addrRadioOn]}>
-                      {sel && <Text style={styles.addrRadioTick}>✓</Text>}
-                    </View>
-                    <View style={styles.addrInfo}>
-                      <Text style={styles.addrType}>{a.address_type || 'Address'}</Text>
-                      <Text style={styles.addrFull} numberOfLines={2}>
-                        {a.full_address}
-                      </Text>
-                      {!!a.customer_mobile_number && (
-                        <Text style={styles.addrPhone}>
-                          {a.customer_name} · {a.customer_mobile_number}
-                        </Text>
-                      )}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </TouchableOpacity>
+        <Address
+          customer={customer}
+          location={location}
+          address={selectedAddress}
+          onBack={() => {
+            setAddressScreenOpen(false);
+            loadAddresses();
+          }}
+          onSelectAddress={addr => {
+            setSelectedAddressId(addr.id);
+            setGlobalAddress && setGlobalAddress(addr);
+            // Make sure the chosen address resolves locally even if it was just added.
+            setAddresses(prev =>
+              prev.some(a => a.id === addr.id) ? prev : [...prev, addr],
+            );
+            setAddressScreenOpen(false);
+          }}
+        />
       </Modal>
 
       {/* Variant (quantity) picker for multi-quantity Add More products. */}

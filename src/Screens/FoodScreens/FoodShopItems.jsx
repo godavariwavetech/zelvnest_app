@@ -25,6 +25,7 @@ import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { useGroceryCart } from '../../context/CartContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
 import CartBar from '../../components/CartBar';
+import VegIndicator from '../../components/VegIndicator';
 
 // Normalize a food item the SAME way addItemToCart stores it, so cart lookups
 // (which key off item_id, falling back to id) resolve to the same base key.
@@ -78,6 +79,9 @@ const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncre
             resizeMode="cover"
           />
         )}
+
+        {/* Veg / non-veg marker (from filter_one) */}
+        <VegIndicator filterOne={item.filter_one} style={styles.vegBadge} />
 
         {/* Heart icon */}
         <WishlistHeart
@@ -805,6 +809,8 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           cart={cartEntries}
           onAdd={handleAddPress}
           onDec={decrement}
+          shopItems={items}
+          onSelectItem={setDetailItem}
           wishlistSource={{ table_name: shop?.shop_items_tb_nm }}
           shopStatusMap={{ [String(shop?.shop_id || '0')]: { is_active: !isShopInactive } }}
           cartEntries={cartEntries}
@@ -1037,6 +1043,11 @@ const styles = StyleSheet.create({
   itemImage: {
     width: '100%',
     height: '100%',
+  },
+  vegBadge: {
+    position: 'absolute',
+    top: 8,
+    left: 8,
   },
   heartBtn: {
     position: 'absolute',

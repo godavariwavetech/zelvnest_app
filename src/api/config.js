@@ -90,6 +90,11 @@ export const USER_LAT = 16.998;
 export const USER_LNG = 81.798;
 export const DEFAULT_LOCATION_ID = 1;
 
+// Google Maps API key — used for reverse-geocoding device GPS coordinates into a
+// human-readable delivery address (see src/api/geocode.js). The key needs the
+// "Geocoding API" enabled in the Google Cloud console.
+export const GOOGLE_MAPS_API_KEY = 'AIzaSyA3NlJhq9XIJe97ChvDaGB3woeXvtJly3M';
+
 // Origin of the API (scheme://host:port), derived from BASE_URL -> http://192.168.1.6:2409
 export const API_ORIGIN = BASE_URL.replace(/\/public_app\/?$/, '');
 

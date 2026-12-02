@@ -23,14 +23,18 @@ import {
   getCurrentPosition,
 } from '../utils/location';
 import { getUserLocation } from '../api/location';
+import { reverseGeocode } from '../api/geocode';
+import { saveAddress } from '../api/address';
+import { DEFAULT_LOCATION_ID } from '../api/config';
 
 const mapPin = require('../assets/mapPin.png');
 const locationBg = require('../assets/locationBg.png');
 
 // Location prompt shown after OTP. "Turn on Device Location" asks for the OS
-// location permission, reads the device GPS, then resolves the serviceable area
-// via the backend and hands it up to the app so the HomeScreen can show it.
-const LocationScreen = ({ onContinue }) => {
+// location permission, reads the device GPS, reverse-geocodes it into a readable
+// address, saves it as the customer's delivery address, and hands it up to the
+// app so the HomeScreen shows it.
+const LocationScreen = ({ onContinue, customer }) => {
   const insets = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
 
@@ -67,7 +71,46 @@ const LocationScreen = ({ onContinue }) => {
           "We don't deliver to your current location yet. You can still browse the app.",
         );
       }
-      onContinue && onContinue({ location, coords });
+
+      // Reverse-geocode the GPS fix into a human-readable address for the saved
+      // record / Home header. Fall back to the serviceable area name or raw
+      // coordinates if Google returns nothing.
+      let fullAddress = '';
+      try {
+        const geo = await reverseGeocode(coords.latitude, coords.longitude);
+        fullAddress = geo?.formattedAddress || '';
+      } catch (e) {
+        console.log('[LOCATION] reverseGeocode error:', e.message);
+      }
+      if (!fullAddress) {
+        fullAddress = location?.location_name
+          ? `Current location • ${location.location_name}`
+          : `Lat ${coords.latitude.toFixed(5)}, Lng ${coords.longitude.toFixed(5)}`;
+      }
+
+      // Persist it as the customer's delivery address so it appears in the
+      // Address screen and on the Home header.
+      let savedAddress = null;
+      if (customer?.customer_id) {
+        const payload = {
+          customer_id: customer.customer_id,
+          customer_name: customer.customer_name || '',
+          customer_mobile_number: customer.customer_mobile_number || '',
+          address_type: 'Home',
+          full_address: fullAddress,
+          customer_latitude: String(coords.latitude),
+          customer_longitude: String(coords.longitude),
+          location_id: location?.id || DEFAULT_LOCATION_ID,
+        };
+        try {
+          await saveAddress(payload);
+          savedAddress = payload;
+        } catch (e) {
+          console.log('[LOCATION] saveAddress error:', e.message);
+        }
+      }
+
+      onContinue && onContinue({ location, coords, address: savedAddress });
     } catch (e) {
       console.log('[LOCATION] device location error:', e.message);
       Alert.alert(
@@ -103,9 +146,7 @@ const LocationScreen = ({ onContinue }) => {
       </View>
 
       <View style={[styles.actions, { paddingBottom: insets.bottom + hp('2%') }]}>
-        {/* "Turn on Device Location" is disabled until we wire up the Maps API key.
-            Re-enable this block once the key is available. */}
-        {/* <TouchableOpacity activeOpacity={0.85} onPress={handleDeviceLocation} disabled={busy}>
+        <TouchableOpacity activeOpacity={0.85} onPress={handleDeviceLocation} disabled={busy}>
           <LinearGradient
             colors={['#17A2C4', '#0E7C9D']}
             start={{ x: 0, y: 0 }}
@@ -118,7 +159,7 @@ const LocationScreen = ({ onContinue }) => {
               <Text style={styles.primaryText}>Turn on Device Location</Text>
             )}
           </LinearGradient>
-        </TouchableOpacity> */}
+        </TouchableOpacity>
 
         <TouchableOpacity
           style={styles.secondaryBtn}

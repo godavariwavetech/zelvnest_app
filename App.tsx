@@ -22,6 +22,7 @@ import PROFILE_SCREENS from './src/Screens/ProfileScreens';
 import BottomTabBar, { TabKey } from './src/components/BottomTabBar';
 import { WishlistProvider } from './src/context/WishlistContext';
 import { CartProvider } from './src/context/CartContext';
+import { SelectedAddressProvider } from './src/context/SelectedAddressContext';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -166,6 +167,7 @@ function App() {
       <SafeAreaProvider>
         <CartProvider customer={customer}>
           <WishlistProvider customer={customer} location={location}>
+           <SelectedAddressProvider selectedAddress={address} onSelect={setAddress}>
             <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
             <View style={styles.container}>
               {tab === 'home' && (
@@ -186,6 +188,8 @@ function App() {
                     onBack={handleProfileBack}
                     customer={customer}
                     location={location}
+                    address={address}
+                    onSelectAddress={setAddress}
                     onLogout={logout}
                     onCustomerUpdate={(updated: any) =>
                       setCustomer((prev: any) => ({ ...prev, ...updated }))
@@ -204,6 +208,7 @@ function App() {
                 ))}
               {!ActiveProfileScreen && <BottomTabBar active={tab} onChange={changeTab} />}
             </View>
+           </SelectedAddressProvider>
           </WishlistProvider>
         </CartProvider>
       </SafeAreaProvider>
@@ -239,12 +244,15 @@ function App() {
       return (
         <SafeAreaProvider>
           <LocationScreen
+            customer={customer}
             onContinue={(payload: any) => {
               if (payload?.manual) {
                 setManualEntry(true);
                 return;
               }
               setLocation(payload?.location ?? null);
+              // Device-location flow saves an address and returns it; show it on Home.
+              if (payload?.address) setAddress(payload.address);
               setLocationSet(true);
               setHasCompletedLocationOnboarding(true);
             }}
@@ -285,6 +293,14 @@ function App() {
                 const homeAddr = addresses.find((addr: any) => addr.address_type === 'Home') || addresses[0];
                 setAddress(homeAddr);
                 setLocationSet(true);
+              } else {
+                // New customer with no saved address: force the location/address
+                // onboarding gate to show. The device-wide hasCompletedLocationOnboarding
+                // flag may be stale (set true by a previous user/logout), so reset it
+                // here based on this customer's actual data.
+                setAddress(null);
+                setLocationSet(false);
+                setHasCompletedLocationOnboarding(false);
               }
             } catch (e) {
               console.log('[APP] Failed to load customer addresses:', e.message);

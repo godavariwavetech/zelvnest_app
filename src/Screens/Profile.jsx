@@ -21,6 +21,7 @@ const BADGE_BG = '#DCF1F8';
 const CHEVRON = '#9AA0A6';
 
 const backIcon = require('../assets/icons/back.png');
+const editIcon = require('../assets/icons/edit.png');
 
 // Each row renders a teal icon from assets/profileIcons inside a light-teal
 // badge. Address has no matching asset, so it falls back to an emoji glyph.
@@ -71,8 +72,12 @@ const MenuRow = ({ item, onPress }) => (
  * @param {string}   [props.phone]  Phone number shown under the name.
  * @param {function} [props.onSelect] Called with a menu key when a row is tapped.
  */
-const Profile = ({ name = 'Rahul Kumar', phone = '9655845523', onSelect, onBack }) => {
+const Profile = ({ name, phone, onSelect, onBack }) => {
   const insets = useSafeAreaInsets();
+
+  // A new user hasn't filled their profile yet, so there's no saved name. Show a
+  // "Complete your profile" prompt instead that deep-links to My Account.
+  const profileComplete = !!(name && name.trim());
 
   const handleBack = useCallback(() => {
     if (onBack) {
@@ -100,7 +105,7 @@ const Profile = ({ name = 'Rahul Kumar', phone = '9655845523', onSelect, onBack 
             <Image source={backIcon} style={styles.backArrow} resizeMode="contain" />
           </TouchableOpacity>
           <Text style={styles.headerTitle} numberOfLines={1}>
-            My Orders
+            My Profile
           </Text>
         </View>
 
@@ -113,7 +118,19 @@ const Profile = ({ name = 'Rahul Kumar', phone = '9655845523', onSelect, onBack 
           <View style={styles.avatarBody} />
         </LinearGradient>
 
-        <Text style={styles.name}>{name}</Text>
+        {profileComplete ? (
+          <Text style={styles.name}>{name}</Text>
+        ) : (
+          <TouchableOpacity
+            style={styles.completeRow}
+            activeOpacity={0.7}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            onPress={() => onSelect?.('account')}
+          >
+            <Text style={styles.completeText}>Complete your profile</Text>
+            <Image source={editIcon} style={styles.pencil} resizeMode="contain" />
+          </TouchableOpacity>
+        )}
         <Text style={styles.phone}>{phone}</Text>
       </LinearGradient>
 
@@ -211,6 +228,22 @@ const styles = StyleSheet.create({
     fontSize: wp('5%'),
     fontWeight: '700',
     color: TEAL,
+  },
+  completeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: hp('1.2%'),
+  },
+  completeText: {
+    fontSize: wp('4.4%'),
+    fontWeight: '700',
+    color: '#000000',
+  },
+  pencil: {
+    width: wp('4.2%'),
+    height: wp('4.2%'),
+    marginLeft: wp('1.8%'),
+    tintColor: '#000000',
   },
   phone: {
     marginTop: 2,

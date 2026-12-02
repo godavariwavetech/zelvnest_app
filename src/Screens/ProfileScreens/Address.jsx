@@ -20,24 +20,22 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const backIcon = require('../../assets/icons/back.png');
 import ScreenHeader from '../../components/ScreenHeader';
 import AddressFormModal from '../../components/AddressFormModal';
+import MapAddressPicker from '../../components/MapAddressPicker';
 import { getAddresses, deleteAddress } from '../../api/address';
-import {
-  requestLocationPermission,
-  ensureLocationEnabled,
-  getCurrentPosition,
-} from '../../utils/location';
 
 const TEAL = '#0E7C9D';
 
-const Address = ({ onBack, customer, location }) => {
+const Address = ({ onBack, customer, location, address: selectedAddress, onSelectAddress }) => {
   const insets = useSafeAreaInsets();
   const customerId = customer?.customer_id;
 
   const [addresses, setAddresses] = useState(null); // null = loading
   const [pickerOpen, setPickerOpen] = useState(false); // choice modal
+  const [mapOpen, setMapOpen] = useState(false); // map address picker
   const [formOpen, setFormOpen] = useState(false); // manual-entry form
-  const [formCoords, setFormCoords] = useState(null); // GPS coords for the form, if any
-  const [locating, setLocating] = useState(false); // GPS in progress
+  const [formCoords, setFormCoords] = useState(null); // coords to prefill the form, if any
+  const [formAddress, setFormAddress] = useState(''); // full address to prefill the form, if any
+  const [editAddress, setEditAddress] = useState(null); // address being edited, if any
 
   const loadAddresses = useCallback(() => {
     if (!customerId) {
@@ -57,40 +55,43 @@ const Address = ({ onBack, customer, location }) => {
     loadAddresses();
   }, [loadAddresses]);
 
-  const openForm = (prefillCoords = null) => {
-    setFormCoords(prefillCoords);
+  const openForm = ({ coords = null, address = '' } = {}) => {
+    setEditAddress(null);
+    setFormCoords(coords);
+    setFormAddress(address);
     setFormOpen(true);
+  };
+
+  const handleEdit = addr => {
+    setEditAddress(addr);
+    setFormCoords(null);
+    setFormAddress('');
+    setFormOpen(true);
+  };
+
+  // "Use this address": make it the active delivery address everywhere (Home
+  // header + cart) by handing it up to App's selected-address state.
+  const handleUse = addr => {
+    onSelectAddress && onSelectAddress(addr);
   };
 
   const handleEnterManually = () => {
     setPickerOpen(false);
-    openForm(null);
+    openForm();
   };
 
-  // "Use current location": grab device GPS, then open the form with those
-  // coordinates captured so the user just types the readable address.
-  const handleUseCurrentLocation = async () => {
-    try {
-      setLocating(true);
-      const granted = await requestLocationPermission();
-      if (!granted) {
-        Alert.alert('Permission needed', 'Please allow location access to use your current location.');
-        return;
-      }
-      const enabled = await ensureLocationEnabled();
-      if (!enabled) {
-        Alert.alert('Turn on location', 'Please turn on device location (GPS) and try again.');
-        return;
-      }
-      const pos = await getCurrentPosition();
-      setPickerOpen(false);
-      openForm({ lat: String(pos.latitude), lng: String(pos.longitude) });
-    } catch (e) {
-      console.log('[Address] current location error:', e.message);
-      Alert.alert('Location unavailable', 'Could not get your current location. Please enter it manually.');
-    } finally {
-      setLocating(false);
-    }
+  // "Select on maps": open the full-screen map picker so the user can drop a
+  // pin on their location.
+  const handleSelectOnMap = () => {
+    setPickerOpen(false);
+    setMapOpen(true);
+  };
+
+  // The map picker returns the chosen point + its reverse-geocoded address.
+  // Hand them to the address form (prefilled) so the user confirms name / type.
+  const handleMapConfirm = ({ lat, lng, address }) => {
+    setMapOpen(false);
+    openForm({ coords: { lat, lng }, address });
   };
 
   const handleDelete = addr => {
@@ -144,23 +145,53 @@ const Address = ({ onBack, customer, location }) => {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {addresses.map(addr => (
-            <View key={addr.id} style={styles.card}>
-              <View style={styles.cardTop}>
-                <View style={styles.typeChip}>
-                  <Text style={styles.typeChipText}>{addr.address_type || 'Address'}</Text>
+          {addresses.map(addr => {
+            const isSelected = selectedAddress?.id === addr.id;
+            return (
+              <View key={addr.id} style={[styles.card, isSelected && styles.cardSelected]}>
+                <View style={styles.cardTop}>
+                  <View style={styles.cardTopLeft}>
+                    <View style={styles.typeChip}>
+                      <Text style={styles.typeChipText}>{addr.address_type || 'Address'}</Text>
+                    </View>
+                    {isSelected && (
+                      <View style={styles.selectedBadge}>
+                        <Text style={styles.selectedBadgeText}>✓ Selected</Text>
+                      </View>
+                    )}
+                  </View>
+                  <View style={styles.cardActions}>
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => handleEdit(addr)}
+                      style={styles.editBtn}
+                    >
+                      <Text style={styles.editBtnText}>Edit</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity activeOpacity={0.7} onPress={() => handleDelete(addr)}>
+                      <Text style={styles.deleteBtn}>Delete</Text>
+                    </TouchableOpacity>
+                  </View>
                 </View>
-                <TouchableOpacity activeOpacity={0.7} onPress={() => handleDelete(addr)}>
-                  <Text style={styles.deleteBtn}>Delete</Text>
+                <Text style={styles.cardName}>{addr.customer_name}</Text>
+                <Text style={styles.cardAddress}>{addr.full_address}</Text>
+                {!!addr.customer_mobile_number && (
+                  <Text style={styles.cardPhone}>📞 {addr.customer_mobile_number}</Text>
+                )}
+
+                <TouchableOpacity
+                  style={[styles.useBtn, isSelected && styles.useBtnSelected]}
+                  activeOpacity={0.85}
+                  disabled={isSelected}
+                  onPress={() => handleUse(addr)}
+                >
+                  <Text style={[styles.useBtnText, isSelected && styles.useBtnTextSelected]}>
+                    {isSelected ? 'Currently selected' : 'Use this address'}
+                  </Text>
                 </TouchableOpacity>
               </View>
-              <Text style={styles.cardName}>{addr.customer_name}</Text>
-              <Text style={styles.cardAddress}>{addr.full_address}</Text>
-              {!!addr.customer_mobile_number && (
-                <Text style={styles.cardPhone}>📞 {addr.customer_mobile_number}</Text>
-              )}
-            </View>
-          ))}
+            );
+          })}
         </ScrollView>
       )}
 
@@ -183,7 +214,7 @@ const Address = ({ onBack, customer, location }) => {
         <TouchableOpacity
           style={styles.overlay}
           activeOpacity={1}
-          onPress={() => !locating && setPickerOpen(false)}
+          onPress={() => setPickerOpen(false)}
         >
           <View style={styles.sheet}>
             <View style={styles.sheetHandle} />
@@ -192,21 +223,18 @@ const Address = ({ onBack, customer, location }) => {
             <TouchableOpacity
               style={styles.sheetOption}
               activeOpacity={0.8}
-              disabled={locating}
-              onPress={handleUseCurrentLocation}
+              onPress={handleSelectOnMap}
             >
-              <Text style={styles.sheetOptionIcon}>📍</Text>
+              <Text style={styles.sheetOptionIcon}>🗺️</Text>
               <View style={styles.sheetOptionInfo}>
-                <Text style={styles.sheetOptionTitle}>Use current location</Text>
-                <Text style={styles.sheetOptionSub}>Detect your location via GPS</Text>
+                <Text style={styles.sheetOptionTitle}>Select on maps</Text>
+                <Text style={styles.sheetOptionSub}>Pick your location on the map</Text>
               </View>
-              {locating && <ActivityIndicator size="small" color={TEAL} />}
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.sheetOption}
               activeOpacity={0.8}
-              disabled={locating}
               onPress={handleEnterManually}
             >
               <Text style={styles.sheetOptionIcon}>✏️</Text>
@@ -219,13 +247,23 @@ const Address = ({ onBack, customer, location }) => {
         </TouchableOpacity>
       </Modal>
 
-      {/* Shared manual-entry form. */}
+      {/* Map address picker. */}
+      <MapAddressPicker
+        visible={mapOpen}
+        onClose={() => setMapOpen(false)}
+        onConfirm={handleMapConfirm}
+      />
+
+      {/* Shared add / edit form. */}
       <AddressFormModal
         visible={formOpen}
         onClose={() => setFormOpen(false)}
         customer={customer}
         location={location}
         initialCoords={formCoords}
+        initialAddress={formAddress}
+        editAddress={editAddress}
+        existingTypes={Array.isArray(addresses) ? addresses.map(a => a.address_type) : []}
         onSaved={loadAddresses}
       />
     </View>
@@ -282,6 +320,10 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
+  cardSelected: {
+    borderWidth: 1.5,
+    borderColor: '#1FA363',
+  },
   cardTop: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -295,7 +337,37 @@ const styles = StyleSheet.create({
     paddingVertical: hp('0.4%'),
   },
   typeChipText: { fontSize: wp('3.2%'), fontWeight: '700', color: TEAL },
-  deleteBtn: { 
+  cardTopLeft: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  selectedBadge: {
+    backgroundColor: '#1FA363',
+    borderRadius: 8,
+    paddingHorizontal: wp('2.2%'),
+    paddingVertical: hp('0.3%'),
+    marginLeft: wp('2%'),
+  },
+  selectedBadgeText: { fontSize: wp('2.9%'), fontWeight: '700', color: '#FFFFFF' },
+  useBtn: {
+    marginTop: hp('1.4%'),
+    borderWidth: 1.5,
+    borderColor: TEAL,
+    borderRadius: 10,
+    paddingVertical: hp('1.2%'),
+    alignItems: 'center',
+  },
+  useBtnSelected: { backgroundColor: '#E8F4F8', borderColor: '#BFE1EC' },
+  useBtnText: { fontSize: wp('3.7%'), fontWeight: '700', color: TEAL },
+  useBtnTextSelected: { color: '#5A8B99' },
+  cardActions: { flexDirection: 'row', alignItems: 'center' },
+  editBtn: {
+    borderWidth: 1,
+    borderColor: TEAL,
+    borderRadius: 6,
+    paddingHorizontal: wp('2%'),
+    paddingVertical: hp('0.2%'),
+    marginRight: wp('2%'),
+  },
+  editBtnText: { fontSize: wp('3.4%'), fontWeight: '700', color: TEAL },
+  deleteBtn: {
     fontSize: wp('3.4%'), 
     fontWeight: '700', 
     color: '#E0583B', 

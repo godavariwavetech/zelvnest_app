@@ -26,22 +26,22 @@ const CONTACTS = [
     id: 'call',
     icon: '📞',
     label: 'Call Us',
-    value: '+91 98765 43210',
-    url: 'tel:+919876543210',
+    value: '+91 91827 33886',
+    url: 'tel:+919182733886',
   },
-  {
-    id: 'email',
-    icon: '✉️',
-    label: 'Email Us',
-    value: 'support@zelvnest.com',
-    url: 'mailto:support@zelvnest.com',
-  },
+  // {
+  //   id: 'email',
+  //   icon: '✉️',
+  //   label: 'Email Us',
+  //   value: 'support@zelvnest.com',
+  //   url: 'mailto:support@zelvnest.com',
+  // },
   {
     id: 'whatsapp',
     icon: '💬',
     label: 'WhatsApp',
-    value: '+91 98765 43210',
-    url: 'https://wa.me/919876543210',
+    value: '+91 91827 33886',
+    url: 'https://wa.me/919182733886',
   },
 ];
 
@@ -114,7 +114,7 @@ const HelpSupport = ({ onBack }) => {
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>Support Hours</Text>
           <Text style={styles.paragraph}>Monday – Sunday</Text>
-          <Text style={styles.paragraph}>8:00 AM – 10:00 PM</Text>
+          <Text style={styles.paragraph}>7:00 AM – 10:00 PM</Text>
         </View>
 
         {/* FAQs */}

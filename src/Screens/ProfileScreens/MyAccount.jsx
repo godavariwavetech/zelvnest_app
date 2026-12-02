@@ -9,6 +9,8 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -106,8 +108,23 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
     email: '',
     dob: '',
   });
+  // Snapshot of the loaded values, so "Save Changes" stays muted until the user
+  // actually edits a field.
+  const [pristine, setPristine] = useState({
+    name: '',
+    mobile: '',
+    email: '',
+    dob: '',
+  });
 
   const set = key => text => setForm(prev => ({ ...prev, [key]: text }));
+
+  // True once any field differs from what was loaded (or last saved).
+  const dirty =
+    form.name !== pristine.name ||
+    form.mobile !== pristine.mobile ||
+    form.email !== pristine.email ||
+    form.dob !== pristine.dob;
 
   // Load the current profile on mount.
   useEffect(() => {
@@ -119,12 +136,14 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
     getProfile(customerId)
       .then(row => {
         if (cancelled || !row) return;
-        setForm({
+        const loaded = {
           name: row.customer_name || '',
           mobile: row.customer_mobile_number || '',
           email: row.customer_email || '',
           dob: normaliseDob(row.customer_dob),
-        });
+        };
+        setForm(loaded);
+        setPristine(loaded);
         setProfileImage(row.profile_image || '');
         setMeta({
           gender: row.gender || '',
@@ -163,6 +182,13 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
       });
       if (res && res.status === 200) {
         setHeader({ name: form.name, phone: form.mobile });
+        // New baseline, so re-entering edit mode requires a fresh change.
+        setPristine({
+          name: form.name,
+          mobile: form.mobile,
+          email: form.email,
+          dob: form.dob,
+        });
         // Push the saved values up so the Profile menu header updates without
         // needing an app refresh.
         onCustomerUpdate?.({
@@ -187,8 +213,12 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
   // Fields stay muted until the button is tapped (enters edit mode); tapping it
   // again while editing saves the changes.
   const onPrimaryPress = () => {
-    if (editing) handleUpdate();
-    else setEditing(true);
+    if (editing) {
+      // Muted until a field actually changes — nothing to save otherwise.
+      if (dirty) handleUpdate();
+    } else {
+      setEditing(true);
+    }
   };
 
   const confirmDelete = () => {
@@ -256,6 +286,11 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
           <ActivityIndicator size="large" color={TEAL} />
         </View>
       ) : (
+        <KeyboardAvoidingView
+          style={styles.scroll}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={0}
+        >
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
@@ -302,10 +337,10 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
 
           {/* Update / Save button below the fields */}
           <TouchableOpacity
-            style={[styles.updateBtn, saving && styles.updateBtnDisabled]}
+            style={[styles.updateBtn, (saving || (editing && !dirty)) && styles.updateBtnDisabled]}
             activeOpacity={0.85}
             onPress={onPrimaryPress}
-            disabled={saving}
+            disabled={saving || (editing && !dirty)}
           >
             {saving ? (
               <ActivityIndicator color="#FFFFFF" />
@@ -340,6 +375,7 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
             )}
           </TouchableOpacity>
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
 
       {/* Date of birth calendar */}
@@ -396,7 +432,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: wp('4%'),
     paddingTop: hp('2%'),
-    paddingBottom: hp('2%'),
+    paddingBottom: hp('6%'),
   },
 
   // White profile card
@@ -521,7 +557,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   updateBtnDisabled: {
-    opacity: 0.7,
+    opacity: 0.45,
   },
 
   // Log out (outlined secondary button)

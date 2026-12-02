@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -11,8 +11,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
-import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import { qtyOf, findCartKey, baseIdOf } from '../../utils/groceryCart';
 import CartBar from '../../components/CartBar';
+import VegIndicator from '../../components/VegIndicator';
 import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
@@ -38,6 +39,73 @@ const Stars = ({ rating }) => {
   );
 };
 
+// A compact card for the "Add More" rail (other items from the same shop). Tapping
+// the card body switches the details view to that item; ADD / the stepper edit the
+// shared cart (keyed the same way as the main item, via qtyOf/findCartKey).
+const AddMoreItemCard = ({ it, cart, onAdd, onDec, onSelect }) => {
+  const [imgErr, setImgErr] = useState(false);
+  const q = Array.isArray(it.quantities) && it.quantities[0] ? it.quantities[0] : null;
+  const price = q ? Number(q.selling_price) || 0 : Number(it.selling_price) || 0;
+  const match = { ...it, item_id: it.item_id || it.id, item_name: it.item_name || it.name };
+  const qty = qtyOf(cart, match);
+  const key = findCartKey(cart, match);
+  const img =
+    it.item_image && typeof it.item_image === 'string'
+      ? { uri: it.item_image }
+      : it.item_image || defaultItemImage;
+
+  return (
+    <TouchableOpacity
+      style={styles.moreCard}
+      activeOpacity={0.85}
+      onPress={() => onSelect && onSelect(it)}
+    >
+      <View style={styles.moreImgWrap}>
+        <Image
+          source={!imgErr ? img : defaultItemImage}
+          style={styles.moreImg}
+          resizeMode="cover"
+          onError={() => setImgErr(true)}
+        />
+        <VegIndicator filterOne={it.filter_one} size={12} style={styles.moreVeg} />
+      </View>
+      <Text style={styles.moreName} numberOfLines={1}>
+        {it.item_name || it.name}
+      </Text>
+      <View style={styles.moreBottom}>
+        <Text style={styles.morePrice}>₹{price}</Text>
+        {qty > 0 ? (
+          <View style={styles.moreStepper}>
+            <TouchableOpacity
+              style={styles.moreStepBtn}
+              activeOpacity={0.7}
+              onPress={() => key && onDec && onDec(key)}
+            >
+              <Text style={styles.moreStepSign}>−</Text>
+            </TouchableOpacity>
+            <Text style={styles.moreStepQty}>{qty}</Text>
+            <TouchableOpacity
+              style={styles.moreStepBtn}
+              activeOpacity={0.7}
+              onPress={() => onAdd && onAdd(it)}
+            >
+              <Text style={styles.moreStepSign}>＋</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.moreAddBtn}
+            activeOpacity={0.8}
+            onPress={() => onAdd && onAdd(it)}
+          >
+            <Text style={styles.moreAddText}>ADD</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+};
+
 const FoodItemDetails = ({
   visible,
   onClose,
@@ -51,12 +119,22 @@ const FoodItemDetails = ({
   cartCount = 0,
   cartTotal = 0,
   onCartPress = () => {},
+  // All items of the current shop/restaurant, for the "Add More" rail. onSelectItem
+  // switches the details view to a tapped item.
+  shopItems = [],
+  onSelectItem,
 }) => {
   const insets = useSafeAreaInsets();
   const [selectedVariant, setSelectedVariant] = useState(null);
   // Height of the bottom add-to-cart bar, so the floating cart bar sits above it
   // (not overlapping it or the device nav bar) and the scroll clears both.
   const [bottomBarH, setBottomBarH] = useState(0);
+
+  // When the viewed item changes (e.g. tapping an "Add More" card), drop any
+  // variant chosen for the previous item so price/size reset to the new default.
+  useEffect(() => {
+    setSelectedVariant(null);
+  }, [item?.item_id, item?.id]);
 
   if (!item) return null;
 
@@ -113,6 +191,15 @@ const FoodItemDetails = ({
 
   const description = item.item_description || 'No description available for this item.';
 
+  // Other items from the same shop/restaurant, for the "Add More" rail. Food items
+  // carry no top-level id (identity is the name), so match via the shared baseIdOf
+  // rather than item_id/id — otherwise every item resolves to '' and gets excluded.
+  const currentBaseId = baseIdOf(item);
+  const moreItems = (Array.isArray(shopItems) ? shopItems : []).filter(it => {
+    const id = baseIdOf(it);
+    return id && id !== currentBaseId;
+  });
+
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <View style={styles.root}>
@@ -158,6 +245,7 @@ const FoodItemDetails = ({
 
           {/* Title + rating */}
           <View style={styles.titleRow}>
+            <VegIndicator filterOne={item.filter_one} size={16} style={styles.vegMarker} />
             <Text style={styles.name}>{item.item_name}</Text>
           </View>
           <View style={styles.ratingRow}>
@@ -174,6 +262,29 @@ const FoodItemDetails = ({
           {/* Description */}
           <Text style={styles.sectionTitle}>Description</Text>
           <Text style={styles.description}>{description}</Text>
+
+          {/* Add More — remaining items from this shop / restaurant */}
+          {moreItems.length > 0 && (
+            <View style={styles.moreSection}>
+              <Text style={styles.sectionTitle}>Add More</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.moreRail}
+              >
+                {moreItems.map(it => (
+                  <AddMoreItemCard
+                    key={baseIdOf(it)}
+                    it={it}
+                    cart={cart}
+                    onAdd={onAdd}
+                    onDec={onDec}
+                    onSelect={onSelectItem}
+                  />
+                ))}
+              </ScrollView>
+            </View>
+          )}
 
           {/* Variants Selection */}
           {variants.length > 1 && (
@@ -267,7 +378,7 @@ export default FoodItemDetails;
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#ffffff',
   },
 
   // ---- Floating buttons over the hero image ----
@@ -346,6 +457,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginTop: 14,
   },
+  vegMarker: {
+    marginRight: 8,
+  },
   name: {
     flex: 1,
     fontSize: 19,
@@ -409,6 +523,68 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 20,
     color: '#666666',
+  },
+
+  // ---- Add More rail ----
+  moreSection: { marginTop: 20 },
+  moreRail: { paddingVertical: 4, paddingRight: wp('4%') },
+  moreCard: {
+    width: wp('30%'),
+    marginRight: wp('3%'),
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F0F0F0',
+    padding: 8,
+  },
+  moreImgWrap: {
+    width: '100%',
+    height: wp('22%'),
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#F5F5F5',
+    position: 'relative',
+  },
+  moreImg: { width: '100%', height: '100%' },
+  moreVeg: { position: 'absolute', top: 4, left: 4 },
+  moreName: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1A1A1A',
+    marginTop: 6,
+  },
+  moreBottom: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  morePrice: { fontSize: 13, fontWeight: '700', color: '#1A1A1A' },
+  moreAddBtn: {
+    borderWidth: 1,
+    borderColor: ORANGE,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    backgroundColor: '#FFF3E9',
+  },
+  moreAddText: { fontSize: 12, fontWeight: '700', color: ORANGE },
+  moreStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: ORANGE,
+    borderRadius: 8,
+    backgroundColor: '#FFF3E9',
+  },
+  moreStepBtn: { paddingHorizontal: 7, paddingVertical: 2 },
+  moreStepSign: { fontSize: 13, fontWeight: '700', color: ORANGE },
+  moreStepQty: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1A1A1A',
+    minWidth: 14,
+    textAlign: 'center',
   },
 
   // ---- Quantity variant chips ----
