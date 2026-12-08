@@ -23,6 +23,9 @@ import BottomTabBar, { TabKey } from './src/components/BottomTabBar';
 import { WishlistProvider } from './src/context/WishlistContext';
 import { CartProvider } from './src/context/CartContext';
 import { SelectedAddressProvider } from './src/context/SelectedAddressContext';
+import useHardwareBack from './src/hooks/useHardwareBack';
+import { LanguageProvider } from './src/context/LanguageContext';
+import { OrderNavProvider } from './src/context/OrderNavContext';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -75,6 +78,13 @@ function App() {
     setTab(key);
   };
 
+  // Order to open in My Orders once its list loads (set by "Track order").
+  const [focusOrderId, setFocusOrderId] = useState<number | string | null>(null);
+  const openOrder = (orderId: number | string | null) => {
+    setFocusOrderId(orderId ?? null);
+    changeTab('orders');
+  };
+
   const openProfileScreen = (key: string) => {
     setProfileFromHome(true);
     setTab('profile');
@@ -83,7 +93,12 @@ function App() {
 
   const handleProfileBack = () => {
     // If we're viewing a profile sub-screen (account, wishlist, etc), go back to profile menu
-    if (profileScreen) {
+    // If it was opened directly from Home (e.g. tapping the address), return to Home.
+    if (profileScreen && profileFromHome) {
+      setProfileScreen(null);
+      setProfileFromHome(false);
+      setTab('home');
+    } else if (profileScreen) {
       setProfileScreen(null);
     } else {
       // If we're on the profile menu, go back to home tab
@@ -113,6 +128,31 @@ function App() {
     // NOTE: hasCompletedLocationOnboarding is NOT reset on logout
     // This ensures users who already completed location onboarding won't see it again
   };
+
+  // Android back button / gesture: go to the previous page instead of closing
+  // the app. Returning false lets Android handle it (exits from Home / Login).
+  useHardwareBack(() => {
+    if (loggedIn && locationSet) {
+      if (tab === 'profile') {
+        handleProfileBack();
+        return true;
+      }
+      if (tab !== 'home') {
+        changeTab('home');
+        return true;
+      }
+      return false;
+    }
+    if (loggedIn && manualEntry) {
+      setManualEntry(false);
+      return true;
+    }
+    if (!loggedIn && showOtp) {
+      setShowOtp(false);
+      return true;
+    }
+    return false;
+  });
 
   if (!hydrated) {
     return <SafeAreaProvider />;
@@ -168,6 +208,7 @@ function App() {
         <CartProvider customer={customer}>
           <WishlistProvider customer={customer} location={location}>
            <SelectedAddressProvider selectedAddress={address} onSelect={setAddress}>
+           <OrderNavProvider value={{ openOrder }}>
             <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
             <View style={styles.container}>
               {tab === 'home' && (
@@ -180,7 +221,12 @@ function App() {
                 />
               )}
               {tab === 'orders' && (
-                <OrdersScreen customer={customer} onBack={() => changeTab('home')} />
+                <OrdersScreen
+                  customer={customer}
+                  onBack={() => changeTab('home')}
+                  focusOrderId={focusOrderId}
+                  onFocusHandled={() => setFocusOrderId(null)}
+                />
               )}
               {tab === 'profile' &&
                 (ActiveProfileScreen ? (
@@ -208,6 +254,7 @@ function App() {
                 ))}
               {!ActiveProfileScreen && <BottomTabBar active={tab} onChange={changeTab} />}
             </View>
+           </OrderNavProvider>
            </SelectedAddressProvider>
           </WishlistProvider>
         </CartProvider>
@@ -327,4 +374,13 @@ const styles = StyleSheet.create({
   },
 });
 
-export default App;
+// LanguageProvider wraps every App screen (App has many early returns).
+function Root() {
+  return (
+    <LanguageProvider>
+      <App />
+    </LanguageProvider>
+  );
+}
+
+export default Root;

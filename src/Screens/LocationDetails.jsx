@@ -31,8 +31,7 @@ const storeIcon = require('../assets/icons/store.png');
 const chevronRight = require('../assets/icons/chevron-right.png');
 
 // Address-type chips shown as the Home / Office / Others selector (see design).
-// The backend upserts an address by (customer_id, address_type), so these labels
-// are stored as-is in customer_delivery_address_t.address_type.
+// These labels are stored as-is in customer_delivery_address_t.address_type.
 const ADDRESS_TYPES = [
   { key: 'Home', label: 'Home', icon: homeIcon },
   { key: 'Office', label: 'Office', icon: storeIcon },

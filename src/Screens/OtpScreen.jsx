@@ -19,7 +19,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 import { sendLoginOtp, customerLogin } from '../api/auth';
-import { TEST_LOGIN_NUMBER, TEST_LOGIN_OTP } from '../api/config';
+import { getTestLoginOtp } from '../api/config';
 
 const loginBg = require('../assets/loginBgImg.png');
 const loginFooter = require('../assets/LoginFooterImg.png');
@@ -77,8 +77,9 @@ function OtpScreen({ phone = '9965822588', loginotp = '', onContinue, onResend =
   const handleResend = async () => {
     if (seconds > 0) return;
     // Static test login: keep the fixed OTP, don't call the backend.
-    if (phone === TEST_LOGIN_NUMBER) {
-      setExpectedOtp(TEST_LOGIN_OTP);
+    const testOtp = getTestLoginOtp(phone);
+    if (testOtp) {
+      setExpectedOtp(testOtp);
       setOtp(Array(OTP_LENGTH).fill(''));
       setSeconds(RESEND_SECONDS);
       inputs.current[0]?.focus();

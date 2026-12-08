@@ -17,18 +17,26 @@
 
 // export const BASE_URL = 'http://192.168.1.6:2409/public_app';
 
+// export const BASE_URL = 'https://godavariwave.in:2413/public_app';
+
+// Local BE on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
 export const BASE_URL = 'https://godavariwave.in:2413/public_app';
 
-// export const BASE_URL = 'https://zelvnest.com:2414/public_app';
+//export const BASE_URL = 'https://zelvnest.com:2414/public_app';
 
 
 // --- Static test login (for app review / QA) --------------------------------
-// Logging in with TEST_LOGIN_NUMBER skips the OTP SMS and always accepts the
-// fixed TEST_LOGIN_OTP below. customerLogin creates the account on first use.
+// Logging in with any number in TEST_LOGINS skips the OTP SMS and always
+// accepts that number's fixed OTP. customerLogin creates the account on first use.
 // Remove these (and their usage in LoginScreen/OtpScreen) before a public
 // production release.
-export const TEST_LOGIN_NUMBER = '9988776655';
-export const TEST_LOGIN_OTP = '4321';
+export const TEST_LOGINS = {
+  '9988776655': '4321',
+  '9988776644': '5678',
+};
+
+// Fixed OTP for a test number, or null for a real number.
+export const getTestLoginOtp = phone => TEST_LOGINS[phone] || null;
 
 
 
@@ -43,7 +51,7 @@ export const TEST_LOGIN_OTP = '4321';
 
 
 // Alternate base URL for a real device on the same Wi-Fi without an adb tunnel:
-export const BASE_URL_LAN = 'http://192.168.1.6:2409/public_app';
+export const BASE_URL_LAN = 'http://192.168.0.150:2409/public_app';
 
 export const ENDPOINTS = {
   getUserLoginOtp: '/getuserloginotp', // POST  body: { customer_mobile_number }
@@ -69,7 +77,7 @@ export const ENDPOINTS = {
   getSubscriptionHistory: '/getsubscription_history', // POST body: { customer_id, id } -> that subscription's past deliveries (recieved_subscription_order_times_t)
   getOrderList: '/getorderlist', // POST body: { customer_id, order_id } (order_id 0 = all) -> that customer's orders (order_lst_t + shop info)
   getOrderDetails: '/getorderdetails', // POST body: { order_id } (numeric order_lst_t.id) -> that order's line items (sub_orders_items_t)
-  // Customer delivery addresses (customer_delivery_address_t). post upserts by address_type.
+  // Customer delivery addresses (customer_delivery_address_t). post inserts a new address (or updates when `id` is sent).
   postCustomerAddress: '/post_customer_delivery_address', // POST body: { customer_id, customer_name, customer_mobile_number, address_type, full_address, customer_latitude, customer_longitude, location_id }
   getCustomerAddresses: '/get_customer_delivery_address', // POST body: { customer_id } -> that customer's saved addresses
   deleteCustomerAddress: '/delete_customer_address', // POST body: { id, customer_id }

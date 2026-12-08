@@ -289,81 +289,12 @@ const GroceryProductsScreen = ({
                 
                 // Shop is INACTIVE if shop_active_status === 1, so is_active should be false
                 const isInactive = shop.shop_active_status === 1 || shop.shop_active_status === '1';
-                let isActive = !isInactive;
+                const isActive = !isInactive;
                 console.log('  After active_status check - isActive:', isActive);
                 
-                // If shop is marked active, also check operating hours
-                if (isActive) {
-                  let isWithinOperatingHours = false;
-                  
-                  // Check all possible time slot combinations
-                  const timeSlots = [];
-                  
-                  if (shop.shop_open_time_1 && shop.shop_close_time_1) {
-                    timeSlots.push({ 
-                      open: shop.shop_open_time_1, 
-                      close: shop.shop_close_time_1,
-                      label: 'slot_1'
-                    });
-                  }
-                  if (shop.shop_open_time_2 && shop.shop_close_time_2) {
-                    timeSlots.push({ 
-                      open: shop.shop_open_time_2, 
-                      close: shop.shop_close_time_2,
-                      label: 'slot_2'
-                    });
-                  }
-                  if (shop.shop_open_time && shop.shop_close_time) {
-                    timeSlots.push({ 
-                      open: shop.shop_open_time, 
-                      close: shop.shop_close_time,
-                      label: 'default'
-                    });
-                  }
-                  
-                  console.log('  Valid time slots:', timeSlots.length);
-                  
-                  if (timeSlots.length > 0) {
-                    // Check if current time falls within ANY of the time slots
-                    timeSlots.forEach(slot => {
-                      try {
-                        const timeParts = String(slot.open).split(':');
-                        const openHour = parseInt(timeParts[0]) || 0;
-                        const openMin = parseInt(timeParts[1]) || 0;
-                        const openTimeMinutes = openHour * 60 + openMin;
-                        
-                        const closeTimeParts = String(slot.close).split(':');
-                        const closeHour = parseInt(closeTimeParts[0]) || 0;
-                        const closeMin = parseInt(closeTimeParts[1]) || 0;
-                        const closeTimeMinutes = closeHour * 60 + closeMin;
-                        
-                        console.log(`  ${slot.label}: ${slot.open} (${openTimeMinutes}min) to ${slot.close} (${closeTimeMinutes}min)`);
-                        
-                        let isInThisSlot = false;
-                        if (closeTimeMinutes > openTimeMinutes) {
-                          // Normal case: open time < close time (e.g., 9 AM - 5 PM)
-                          isInThisSlot = currentTime >= openTimeMinutes && currentTime < closeTimeMinutes;
-                        } else {
-                          // Overnight case: open time > close time (e.g., 9 PM - 6 AM)
-                          isInThisSlot = currentTime >= openTimeMinutes || currentTime < closeTimeMinutes;
-                        }
-                        console.log(`    Within this slot? ${isInThisSlot}`);
-                        
-                        if (isInThisSlot) {
-                          isWithinOperatingHours = true;
-                        }
-                      } catch (e) {
-                        console.log(`    Error parsing time slot: ${e.message}`);
-                      }
-                    });
-                    
-                    isActive = isWithinOperatingHours;
-                    console.log('  After time check - isActive:', isActive);
-                  } else {
-                    console.log('  No valid time slots found - keeping isActive as true');
-                  }
-                }
-                
+                // Banner products use only shop_active_status (operating hours are
+                // not checked here), so items match the category screens.
+
                 statusMap[String(shop.shop_id)] = {
                   is_active: isActive,
                   shop_name: shop.shop_name,

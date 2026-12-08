@@ -34,6 +34,22 @@ const sideFallback = require('../../assets/categoryImages/groceries.png');
 // Marker id for the "All" sidebar entry (show every item, no shop filter).
 const ALL_ID = 'ALL';
 
+// Sort options for the Filter button. 'relevance' keeps the backend order.
+const SORT_OPTIONS = [
+  { key: 'relevance', label: 'Relevance' },
+  { key: 'price_asc', label: 'Price: Low to High' },
+  { key: 'price_desc', label: 'Price: High to Low' },
+  { key: 'rating', label: 'Rating: High to Low' },
+  { key: 'discount', label: 'Discount: High to Low' },
+];
+
+const SORTERS = {
+  price_asc: (a, b) => a.price - b.price,
+  price_desc: (a, b) => b.price - a.price,
+  rating: (a, b) => b.rating - a.rating,
+  discount: (a, b) => b.off - a.off,
+};
+
 // Map a backend daily-essentials item (grouped by item_name, each carrying a
 // `quantities` array of its sizes) to the card shape ProductCard / ProductDetails
 // expect. Pricing comes from the first/cheapest variant; the full `quantities`
@@ -267,6 +283,9 @@ const GroceryItems = ({
   const [activeFilter, setActiveFilter] = useState(ALL_ID);
   // Search query for filtering items
   const [searchQuery, setSearchQuery] = useState('');
+  // Sort applied to the grid (Filter button) and whether its sheet is open.
+  const [sortBy, setSortBy] = useState('relevance');
+  const [sortOpen, setSortOpen] = useState(false);
 
   // Load this category's shops (+ their filter_names for the sidebar), then every
   // shop's own items combined into one grid. The items that back the grid come
@@ -299,9 +318,9 @@ const GroceryItems = ({
               const { shops: shopList } = await getShopListFull({ 
                 shopIds: uniqueShopIds.join(','),
                 categoryId, 
-                locationId 
+                locationId
               });
-              
+
               // Create a map of shop_id -> shop details
               const shopMap = {};
               shopList.forEach(shop => {
@@ -394,6 +413,31 @@ const GroceryItems = ({
   // or when no subcategory id was passed.
   const products =
     apiItems != null ? apiItems : PRODUCTS_BY_CATEGORY[title] || GROCERY_PRODUCTS;
+
+  // DEBUG: category product response + each item's shop open/closed status.
+  // Logs once items are loaded and again when the shop status map arrives.
+  useEffect(() => {
+    if (!visible || apiItems == null) return;
+    console.log(
+      '[CATEGORY PRODUCTS] "%s" (sub %s, shops %s): %d item(s), %d shop status(es)',
+      title, subCategoryId, shopIds, apiItems.length, Object.keys(shopStatusMap).length,
+    );
+    console.log('[CATEGORY PRODUCTS] shopStatusMap:', JSON.stringify(shopStatusMap));
+    apiItems.forEach(p => {
+      const sid = String(p.shop_id || '0');
+      const st = shopStatusMap[sid];
+      console.log(
+        '[CATEGORY PRODUCTS]',
+        JSON.stringify({
+          item: p.name,
+          shop_id: p.shop_id,
+          sub_category: p.sub_category_name,
+          price: p.price,
+          status: st ? (st.is_active ? 'ACTIVE' : 'CLOSED') : 'NO SHOP STATUS (shown active)',
+        }),
+      );
+    });
+  }, [visible, apiItems, shopStatusMap, title, subCategoryId, shopIds]);
 
   // Calculate shop status (active/closed based on time)
   useEffect(() => {
@@ -527,6 +571,11 @@ const GroceryItems = ({
     );
   }
 
+  // Apply the chosen sort (copy first: gridItems may be `products` itself).
+  if (SORTERS[sortBy]) {
+    gridItems = [...gridItems].sort(SORTERS[sortBy]);
+  }
+
   // --- Variant (quantity) handling, mirroring GroceryHomeScreen ---------------
   // A product with >1 size stores each size separately under `${id}::${variantId}`.
   const isMultiVariant = p => Array.isArray(p.quantities) && p.quantities.length > 1;
@@ -605,9 +654,14 @@ const GroceryItems = ({
                 placeholderTextColor="#9AA5A9"
               />
             </View>
-            <TouchableOpacity style={styles.filterBtn} activeOpacity={0.8}>
+            <TouchableOpacity
+              style={styles.filterBtn}
+              activeOpacity={0.8}
+              onPress={() => setSortOpen(true)}
+            >
               <Image source={filterIcon} style={styles.filterIcon} resizeMode="contain" />
               <Text style={styles.filterText}>Filter</Text>
+              {sortBy !== 'relevance' && <View style={styles.filterDot} />}
             </TouchableOpacity>
           </View>
         </LinearGradient>
@@ -705,6 +759,50 @@ const GroceryItems = ({
           cartTotal={Object.values(cart).reduce((s, e) => s + (Number(e.item.price) || 0) * e.qty, 0)}
           onCartPress={() => setCartOpen(true)}
         />
+
+        {/* Sort sheet — opened by the Filter button. Tapping an option applies it. */}
+        <Modal
+          visible={sortOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setSortOpen(false)}
+        >
+          <TouchableOpacity
+            style={styles.variantOverlay}
+            activeOpacity={1}
+            onPress={() => setSortOpen(false)}
+          >
+            <TouchableOpacity activeOpacity={1} onPress={() => {}}>
+              <SafeAreaView style={styles.variantSheet}>
+                <View style={styles.variantHeader}>
+                  <Text style={styles.variantTitle}>Sort by</Text>
+                  <TouchableOpacity activeOpacity={0.7} onPress={() => setSortOpen(false)}>
+                    <Text style={styles.variantClose}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+                {SORT_OPTIONS.map(opt => {
+                  const selected = sortBy === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      style={[styles.variantOption, selected && styles.variantOptionSelected]}
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setSortBy(opt.key);
+                        setSortOpen(false);
+                      }}
+                    >
+                      <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
+                        {selected && <Text style={styles.variantRadioTick}>✓</Text>}
+                      </View>
+                      <Text style={styles.variantMeasure}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </SafeAreaView>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </Modal>
 
         {/* Variant (size) picker — opened by ADD on a multi-quantity product. */}
         {pickerProduct && isMultiVariant(pickerProduct) && (
@@ -870,6 +968,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#797878',
     fontWeight: '600',
+  },
+  // Shown on the Filter button while a non-default sort is active.
+  filterDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: GREEN,
+    marginLeft: 5,
   },
 
   // ---- Body (sidebar + grid) ----

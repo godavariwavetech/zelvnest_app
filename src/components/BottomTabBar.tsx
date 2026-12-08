@@ -5,6 +5,7 @@ import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
+import { useLanguage } from '../context/LanguageContext';
 
 const homeIcon = require('../assets/icons/home.png');
 
@@ -99,6 +100,7 @@ type Props = {
 const BottomTabBar = ({ active, onChange }: Props) => {
   const insets = useSafeAreaInsets();
   const iconSize = wp('4%');
+  const { t } = useLanguage();
 
   return (
     <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -118,7 +120,7 @@ const BottomTabBar = ({ active, onChange }: Props) => {
               style={[styles.label, { color }, isActive && styles.labelActive]}
               numberOfLines={1}
             >
-              {label}
+              {t(`tab.${key}`) || label}
             </Text>
           </TouchableOpacity>
         );

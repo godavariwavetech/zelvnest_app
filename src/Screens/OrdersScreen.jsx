@@ -19,6 +19,7 @@ import {
 import { getOrderList, getOrderDetails } from '../api/orders';
 import { resolveBannerImageUrl } from '../api/config';
 import DailyEssentailsOrderDetails from './DailyNeedsScreens/DailyEssentailsOrderDetails';
+import useHardwareBack from '../hooks/useHardwareBack';
 
 const shopFallback = require('../assets/multiShop.png');
 const backIcon = require('../assets/icons/back.png');
@@ -130,7 +131,9 @@ const OrderCard = ({ order, onPress }) => {
   );
 };
 
-const OrdersScreen = ({ customer, onBack }) => {
+// focusOrderId: open this order's details as soon as the list loads (used by
+// "Track order" right after placing an order). onFocusHandled clears it.
+const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled }) => {
   const insets = useSafeAreaInsets();
   const [orders, setOrders] = useState(null); // null = loading
   // The order whose details are open (null = the list). Tapping a card sets it.
@@ -156,6 +159,20 @@ const OrdersScreen = ({ customer, onBack }) => {
       cancelled = true;
     };
   }, [customerId]);
+
+  // Jump straight into the just-placed order once the list has it.
+  useEffect(() => {
+    if (focusOrderId == null || !orders) return;
+    const match = orders.find(o => String(o.id) === String(focusOrderId));
+    if (match) setSelectedOrder(match);
+    onFocusHandled && onFocusHandled();
+  }, [focusOrderId, orders, onFocusHandled]);
+
+  // Android back on the order details page returns to the order list.
+  useHardwareBack(() => {
+    setSelectedOrder(null);
+    return true;
+  }, !!selectedOrder);
 
   // Tapping a card opens its details; the details screen's back returns here.
   if (selectedOrder) {

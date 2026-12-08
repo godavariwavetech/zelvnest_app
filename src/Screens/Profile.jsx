@@ -14,6 +14,7 @@ import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
+import { useLanguage } from '../context/LanguageContext';
 
 // Teal theme (matches the Daily Needs palette used across the app).
 const TEAL = '#0E7C9D';
@@ -45,7 +46,7 @@ const ChevronRight = () => (
   </View>
 );
 
-const MenuRow = ({ item, onPress }) => (
+const MenuRow = ({ item, onPress, t }) => (
   <TouchableOpacity
     style={styles.row}
     activeOpacity={0.7}
@@ -58,7 +59,7 @@ const MenuRow = ({ item, onPress }) => (
         <Text style={styles.rowBadgeIcon}>{item.icon}</Text>
       )}
     </View>
-    <Text style={styles.rowLabel}>{item.label}</Text>
+    <Text style={styles.rowLabel}>{t(`profile.${item.key}`)}</Text>
     <ChevronRight />
   </TouchableOpacity>
 );
@@ -74,6 +75,7 @@ const MenuRow = ({ item, onPress }) => (
  */
 const Profile = ({ name, phone, onSelect, onBack }) => {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
 
   // A new user hasn't filled their profile yet, so there's no saved name. Show a
   // "Complete your profile" prompt instead that deep-links to My Account.
@@ -127,7 +129,7 @@ const Profile = ({ name, phone, onSelect, onBack }) => {
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             onPress={() => onSelect?.('account')}
           >
-            <Text style={styles.completeText}>Complete your profile</Text>
+            <Text style={styles.completeText}>{t('profile.complete')}</Text>
             <Image source={editIcon} style={styles.pencil} resizeMode="contain" />
           </TouchableOpacity>
         )}
@@ -143,7 +145,7 @@ const Profile = ({ name, phone, onSelect, onBack }) => {
         {/* Menu list */}
         <View style={styles.list}>
           {MENU.map(item => (
-            <MenuRow key={item.key} item={item} onPress={onSelect} />
+            <MenuRow key={item.key} item={item} onPress={onSelect} t={t} />
           ))}
         </View>
       </ScrollView>

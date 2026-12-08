@@ -85,7 +85,10 @@ const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncre
 
         {/* Heart icon */}
         <WishlistHeart
-          entry={toWishlistEntry(item, { table_name: 'food_items' })}
+          entry={toWishlistEntry(
+            { ...item, item_id: item.item_id || item.id || item.item_name },
+            { table_name: 'food_items', shop_id: item.shop_id },
+          )}
           buttonStyle={styles.heartBtn}
           iconStyle={styles.heartIcon}
         />
@@ -166,10 +169,6 @@ const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncre
         </View>
       </View>
 
-      {/* Menu button */}
-      <TouchableOpacity style={styles.menuBtn} activeOpacity={0.7}>
-        <Text style={styles.menuIcon}>⋮</Text>
-      </TouchableOpacity>
     </TouchableOpacity>
   );
 };
@@ -1114,9 +1113,11 @@ const styles = StyleSheet.create({
   },
   addBtn: {
     backgroundColor: '#EC7A1C',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    minWidth: 64,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
     borderRadius: 6,
+    alignItems: 'center',
   },
   addBtnText: {
     fontSize: 11,

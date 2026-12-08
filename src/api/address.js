@@ -21,9 +21,10 @@ export async function getAddresses(customerId) {
 }
 
 // POST /post_customer_delivery_address
-//   The backend UPSERTs by (customer_id, address_type): if an address of the
-//   same address_type already exists it is updated, otherwise a new row is added.
+//   Inserts a new address every time (a customer can have several, even of the
+//   same address_type). Pass `id` to update that existing address instead.
 //   body: {
+//     id,                      // optional: update this address instead of adding
 //     customer_id, customer_name, customer_mobile_number,
 //     address_type,            // 'Home' | 'Work' | 'Other'
 //     full_address,

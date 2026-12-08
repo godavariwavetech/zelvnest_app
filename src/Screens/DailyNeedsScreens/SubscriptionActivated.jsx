@@ -24,7 +24,7 @@ const SubscriptionActivated = ({ visible, subscription, onClose, onViewSubscript
   const [showMySubscription, setShowMySubscription] = React.useState(false);
   return (
     <>
-      <Modal visible={visible} animationType="fade" transparent={false} statusBarTranslucent>
+      <Modal visible={visible} animationType="fade" transparent={false} statusBarTranslucent onRequestClose={onClose}>
       <View style={styles.root}>
         <StatusBar translucent backgroundColor="transparent" barStyle="dark-content" />
 

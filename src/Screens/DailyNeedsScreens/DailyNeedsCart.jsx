@@ -28,6 +28,7 @@ import HeartButton from '../../components/HeartButton';
 import Address from '../ProfileScreens/Address';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
 import { useGroceryCart } from '../../context/CartContext';
+import { useOrderNav } from '../../context/OrderNavContext';
 import { useSelectedAddress } from '../../context/SelectedAddressContext';
 
 // "Add More" suggestions come from this grocery shop's catalog.
@@ -400,7 +401,12 @@ const DailyNeedsCart = ({
   // Increment an existing cart line by its exact stored key (same shared grocery
   // cart the parent passes via `entries`). Using the key avoids re-deriving it
   // from the item, which could mismatch and create a duplicate line.
-  const { increment: incCartKey } = useGroceryCart();
+  const { increment: incCartKey, clear: clearGroceryCart } = useGroceryCart();
+  // Opens My Orders on a given order (App-level), so Track order works from
+  // any screen this cart is opened from.
+  const { openOrder } = useOrderNav();
+  // Numeric id (order_lst_t.id) of the order just placed, for Track order.
+  const [placedOrderId, setPlacedOrderId] = useState(null);
 
   // Maps for both Food (category_id 1) and Daily Essentials (category_id 2)
   // shop_id -> { sub_category_name, sub_category_id, category_id, category_name }
@@ -884,6 +890,18 @@ const DailyNeedsCart = ({
       return;
     }
 
+    // An order must have a delivery address. Without this check it was placed
+    // with delivery_address 'Not specified' (e.g. no saved address yet, or the
+    // address list hadn't loaded when Place Order was tapped).
+    if (!selectedAddress?.full_address) {
+      Alert.alert(
+        'Add a delivery address',
+        'Please add or select a delivery address before placing your order.',
+        [{ text: 'OK', onPress: () => setAddressScreenOpen(true) }],
+      );
+      return;
+    }
+
     // Charges + minimum order come from the shop resolved above: the single shop
     // in the cart, or shop 79 when items span multiple shops.
     const shopId = Number(chargeShopId) || ADD_MORE_SHOP_ID;
@@ -948,8 +966,7 @@ const DailyNeedsCart = ({
       order_status: 0,
       order_instructions: '',
       delivery_instructions: '',
-      delivery_address:
-        selectedAddress?.full_address || location?.location_name || 'Not specified',
+      delivery_address: selectedAddress.full_address,
       order_latitude: String(
         selectedAddress?.customer_latitude || location?.location_latitude || USER_LAT,
       ),
@@ -971,8 +988,12 @@ const DailyNeedsCart = ({
 
     try {
       setPlacing(true);
-      await placeOrder(payload);
+      const res = await placeOrder(payload);
+      setPlacedOrderId(res?.id ?? null);
       setOrderPlaced(true);
+      // Empty the cart that was just ordered. Not every screen passes onClear,
+      // so clear the shared grocery cart directly as well.
+      clearGroceryCart();
       onClear && onClear();
     } catch (err) {
       console.log('[CART] placeOrder error:', err.message);
@@ -994,7 +1015,9 @@ const DailyNeedsCart = ({
           categoryId={categoryId}
           onTrackOrder={() => {
             handleClose();
-            onNavigateToOrders && onNavigateToOrders();
+            // Open My Orders on the order just placed (its details screen).
+            if (openOrder) openOrder(placedOrderId);
+            else if (onNavigateToOrders) onNavigateToOrders();
           }}
           onContinueShopping={() => {
             handleClose();

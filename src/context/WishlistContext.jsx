@@ -40,7 +40,7 @@ export const toWishlistEntry = (item = {}, source = {}) => {
   // Use the same unified identifier as cart to ensure same item from different
   // sections (Fast Selling, Top Rated, API, etc.) gets the same wishlist entry
   // Priority: item_id (backend numeric ID) > name (for hardcoded items) > id (legacy)
-  const unifiedId = item.item_id ?? item.name ?? item.id;
+  const unifiedId = item.item_id || item.name || item.id || item.item_name;
   
   return {
     wishlist_id: unifiedId,

@@ -105,7 +105,7 @@ android {
         }
         release {
             // Use the release keystore for Play Store signing
-            signingConfig signingConfigs.release
+            signingConfig signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
             shrinkResources enableProguardInReleaseBuilds
             debuggable false

@@ -370,6 +370,17 @@ const GroceryScreen = ({
     : TOP_RATED;
   const recentlyWatchedItems = mappedProducts.length ? mappedProducts : RECENTLY_WATCHED;
 
+  // "People also Bought" for the open product: same-subcategory items first,
+  // then the rest of the shop's items, excluding the product itself.
+  const relatedProducts = (() => {
+    if (!detailProduct) return [];
+    const others = recentlyWatchedItems.filter(p => p.id !== detailProduct.id);
+    const sub = detailProduct.sub_category_id;
+    const same = sub != null ? others.filter(p => p.sub_category_id === sub) : [];
+    const rest = others.filter(p => !same.includes(p));
+    return [...same, ...rest].slice(0, 10);
+  })();
+
   // API subcategories mapped into card items; fall back to the static list while
   // loading or if the fetch fails. Each card also has a bundled `fallback` icon
   // used when its remote image is empty/broken.
@@ -710,7 +721,7 @@ const GroceryScreen = ({
           <Text style={styles.helpPhoneIcon}>📞</Text>
           <View>
             <Text style={styles.helpOwnerLabel}>Owner</Text>
-            <Text style={styles.helpOwnerName}>Ch. Rajesh</Text>
+            <Text style={styles.helpOwnerName}>R. Rajesh</Text>
             <Text style={styles.helpPhone}>+ 91 9182733886</Text>
           </View>
         </TouchableOpacity>
@@ -787,6 +798,7 @@ const GroceryScreen = ({
       <ProductDetails
         visible={!!detailProduct}
         product={detailProduct}
+        related={relatedProducts}
         wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
         onClose={() => setDetailProduct(null)}
         onOpen={setDetailProduct}

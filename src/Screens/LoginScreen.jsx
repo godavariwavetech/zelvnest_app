@@ -19,7 +19,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 import { sendLoginOtp } from '../api/auth';
-import { TEST_LOGIN_NUMBER, TEST_LOGIN_OTP } from '../api/config';
+import { getTestLoginOtp } from '../api/config';
 
 const loginBg = require('../assets/loginBgImg.png');
 const loginFooter = require('../assets/LoginFooterImg.png');
@@ -50,9 +50,10 @@ function LoginScreen({ onContinue }) {
       return;
     }
     // Static test login: skip the OTP SMS and hand OtpScreen the fixed code.
-    if (phone === TEST_LOGIN_NUMBER) {
+    const testOtp = getTestLoginOtp(phone);
+    if (testOtp) {
       console.log('[LOGIN] Test number used, using static OTP');
-      if (onContinue) onContinue({ phone, loginotp: TEST_LOGIN_OTP });
+      if (onContinue) onContinue({ phone, loginotp: testOtp });
       return;
     }
     try {
