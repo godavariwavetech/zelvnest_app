@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
   StatusBar,
@@ -156,6 +157,8 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
   const [items, setItems] = useState(null); // null = loading
   const [shopImgError, setShopImgError] = useState(false);
   const [collapsed, setCollapsed] = useState({});
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const orderId = order?.id;
 
@@ -163,9 +166,10 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
     let cancelled = false;
     if (!orderId) {
       setItems([]);
+      setRefreshing(false);
       return undefined;
     }
-    setItems(null);
+    if (refreshKey === 0) setItems(null);
     getOrderDetails(orderId)
       .then(list => {
         if (!cancelled) setItems(list);
@@ -173,11 +177,20 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
       .catch(e => {
         console.log('[OrderDetails] getOrderDetails error:', e.message);
         if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [orderId]);
+  }, [orderId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const status = statusLabel(order || {});
   const cancelled = status === 'Cancelled';
@@ -261,6 +274,7 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
         style={styles.scroll}
         contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {/* Shop + order summary (hidden for multi-shop orders) */}
         {!isMultiShopOrder && (
@@ -273,7 +287,7 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
                 onError={() => setShopImgError(true)}
               />
               <View style={styles.shopInfo}>
-                <Text style={styles.shopName} numberOfLines={1}>
+                <Text style={styles.shopName}>
                   {order?.shop_name || 'Order'}
                 </Text>
                 <Text style={styles.orderMeta} numberOfLines={1}>

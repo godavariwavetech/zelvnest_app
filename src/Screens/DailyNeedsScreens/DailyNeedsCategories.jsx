@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -242,13 +243,25 @@ const GroceryProductsScreen = ({
   const [pickerVariant, setPickerVariant] = useState(null);
   // Product details modal
   const [detailProduct, setDetailProduct] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshPending = useRef(0);
+  const finishRefresh = useCallback(() => {
+    if (refreshPending.current > 0) {
+      refreshPending.current -= 1;
+      if (refreshPending.current === 0) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (visible) setActiveSubId(ALL_ID);
+  }, [visible, categoryId, locationId]);
 
   // Load every shop's daily-essentials items (shop_id 0) + subcategory icons + shop status.
   useEffect(() => {
     if (!visible) return undefined;
     let cancelled = false;
-    setAllItems(null);
-    setActiveSubId(ALL_ID);
+    if (refreshKey === 0) setAllItems(null);
     
     // Load items first to get unique shop IDs
     getItemsList(ITEMS_TABLE, 0)
@@ -305,7 +318,10 @@ const GroceryProductsScreen = ({
               console.log('[DailyNeeds] ========== Final shop status map ==========');
               console.log(statusMap);
             })
-            .catch(e => console.log('[DailyNeeds] getShopListFull error:', e.message));
+            .catch(e => console.log('[DailyNeeds] getShopListFull error:', e.message))
+            .finally(() => finishRefresh());
+        } else {
+          finishRefresh();
         }
         
         setAllItems(list.map(toProduct));
@@ -313,6 +329,7 @@ const GroceryProductsScreen = ({
       .catch(e => {
         console.log('[DailyNeeds] getItemsList error:', e.message);
         if (!cancelled) setAllItems([]);
+        finishRefresh();
       });
     
     getShopSubCategories(GROCERY_CATEGORY_ID, locationId)
@@ -324,11 +341,21 @@ const GroceryProductsScreen = ({
         });
         setSubImages(m);
       })
-      .catch(e => console.log('[DailyNeeds] getShopSubCategories error:', e.message));
+      .catch(e => console.log('[DailyNeeds] getShopSubCategories error:', e.message))
+      .finally(() => finishRefresh());
+    // Stop the spinner when the category icons request settles as well.
+    // The items request also settles its own portion above.
     return () => {
       cancelled = true;
     };
-  }, [visible, categoryId, locationId]);
+  }, [visible, categoryId, locationId, refreshKey, finishRefresh]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    refreshPending.current = 2;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Left sidebar = "All" + the distinct subcategories present in the items.
   const categories = [{ id: ALL_ID, label: 'All' }];
@@ -448,6 +475,7 @@ const GroceryProductsScreen = ({
             style={styles.grid}
             contentContainerStyle={styles.gridContent}
             showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           >
             <View style={styles.gridWrap}>
               {gridItems.map(p => {

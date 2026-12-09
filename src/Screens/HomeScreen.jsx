@@ -66,8 +66,10 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
   // Header greeting. The title welcomes the signed-in customer by first name;
   // the subtitle shows the saved delivery address (from LocationDetails) when we
   // have one, otherwise falls back to the serviceable-area info / prompt.
-  const firstName = customer?.customer_name?.trim().split(/\s+/)[0];
-  const greeting = firstName ? `Hi, ${firstName}` : 'Welcome';
+  const firstName = typeof customer?.customer_name === 'string'
+    ? customer.customer_name.trim().split(/\s+/)[0]
+    : '';
+  const greeting = firstName ? `HI, ${firstName}` : 'Welcome';
   const addressLine = address?.full_address
     ? address.full_address
     : location
@@ -217,7 +219,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
               {greeting}
             </Text>
 
-            <TouchableOpacity
+           {/* <TouchableOpacity
               activeOpacity={0.7}
               onPress={() => onOpenProfileScreen && onOpenProfileScreen('address')}
             >
@@ -227,7 +229,34 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
               >
                 {addressLine}
               </Text>
-            </TouchableOpacity>
+            </TouchableOpacity> */}
+
+            <TouchableOpacity
+  activeOpacity={0.7}
+  onPress={() => onOpenProfileScreen && onOpenProfileScreen('address')}
+  style={{ flexDirection: 'row', alignItems: 'center' }}
+>
+  <Text
+    style={[
+      styles.address,
+      { color: theme.headerSubText, flexShrink: 1 }
+    ]}
+    numberOfLines={1}
+  >
+    {addressLine}
+  </Text>
+
+  <Text
+    style={{
+      color: theme.headerSubText,
+      fontSize: 18,
+      fontWeight: 'bold',
+      marginLeft: 4,
+    }}
+  >
+    ⌄
+  </Text>
+</TouchableOpacity>
           </View>
 
           <Image

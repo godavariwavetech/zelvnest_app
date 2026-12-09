@@ -7,6 +7,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
@@ -90,6 +91,8 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
   const customerId = customer?.customer_id;
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -131,8 +134,10 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
     let cancelled = false;
     if (!customerId) {
       setLoading(false);
+      setRefreshing(false);
       return;
     }
+    if (refreshKey === 0) setLoading(true);
     getProfile(customerId)
       .then(row => {
         if (cancelled || !row) return;
@@ -156,26 +161,53 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
       })
       .catch(e => console.log('[MY_ACCOUNT] getProfile error:', e.message))
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [customerId]);
+  }, [customerId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing || editing || dirty) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const handleUpdate = async () => {
     if (!customerId) {
       Alert.alert('Not signed in', 'Please sign in again to update your profile.');
       return;
     }
+
+    const name = form.name.trim();
+    const mobile = form.mobile.trim();
+    const email = form.email.trim();
+    const dob = form.dob.trim();
+
+    if (name && !/^\p{L}[\p{L}\p{M} ]*$/u.test(name)) {
+      Alert.alert('Invalid name', 'Name should contain only letters and spaces.');
+      return;
+    }
+    if (mobile && !/^\d{10}$/.test(mobile)) {
+      Alert.alert('Invalid mobile number', 'Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (email && !/^[A-Z0-9_%+-]+(?:\.[A-Z0-9_%+-]+)*@gmail\.com$/i.test(email)) {
+      Alert.alert('Invalid email', 'Please enter a valid Gmail address ending with @gmail.com.');
+      return;
+    }
     try {
       setSaving(true);
       const res = await updateCustomerProfile({
         customerId,
-        name: form.name,
-        mobile: form.mobile,
-        email: form.email,
-        dob: form.dob,
+        name,
+        mobile,
+        email,
+        dob,
         gender: meta.gender,
         anniversary: meta.anniversary,
         previousImage: profileImage,
@@ -296,6 +328,7 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          refreshControl={!editing && !dirty ? <RefreshControl refreshing={refreshing} onRefresh={onRefresh} /> : undefined}
         >
           <View style={styles.card}>
             {/* Avatar + name + phone */}

@@ -6,6 +6,7 @@ import {
   ImageBackground,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Modal,
   StatusBar,
@@ -168,11 +169,17 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
   const [detailProduct, setDetailProduct] = useState(null);
   const [items, setItems] = useState(null);
   const [activeFilter, setActiveFilter] = useState('All');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [shopRating, setShopRating] = useState(4);
   const [isShopInactive, setIsShopInactive] = useState(false);
 
   const tableName = shop?.shop_items_tb_nm;
   const shopId = shop?.shop_id;
+
+  useEffect(() => {
+    if (visible) setActiveFilter('All');
+  }, [visible, shopId]);
   const cartEnabled = typeof onAdd === 'function';
 
   console.log('[MeatShopItems] render with shop:', {
@@ -188,6 +195,7 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
     
     // Check if shop is explicitly marked inactive
     let status = !(shop.shop_active_status === 1 || shop.shop_active_status === '1');
+    let currentTimeForLog = 'not compared';
     
     // If marked active, check operating hours
     if (status) {
@@ -195,6 +203,7 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
       const currentTimeHours = now.getHours();
       const currentTimeMinutes = now.getMinutes();
       const currentTime = currentTimeHours * 60 + currentTimeMinutes;
+      currentTimeForLog = `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`;
       
       let isWithinOperatingHours = false;
       const timeSlots = [];
@@ -240,14 +249,30 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
       }
     }
     
+    console.log('[SHOP TIMING STATUS]', {
+      shopName: shop.shop_name || shop.name,
+      shopId: shop.shop_id,
+      openingTimes: {
+        slot1: shop.shop_open_time_1,
+        slot2: shop.shop_open_time_2,
+        default: shop.shop_open_time,
+      },
+      closingTimes: {
+        slot1: shop.shop_close_time_1,
+        slot2: shop.shop_close_time_2,
+        default: shop.shop_close_time,
+      },
+      currentTime: currentTimeForLog,
+      finalStatus: status ? 'OPEN' : 'CLOSING',
+    });
     setIsShopInactive(!status);
   }, [shop]);
 
   useEffect(() => {
-    if (!visible || !tableName || shopId == null) return;
+    if (!visible) return;
+    if (!tableName || shopId == null) { setRefreshing(false); return; }
     let cancelled = false;
-    setItems(null);
-    setActiveFilter('All');
+    if (refreshKey === 0) setItems(null);
     if (shop?.rating) setShopRating(Number(shop.rating));
     
     getItemsList(tableName, shopId)
@@ -273,11 +298,20 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
       .catch(e => {
         console.log('[MeatShopItems] getItemsList error:', e.message);
         if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, tableName, shopId, categoryName, shop]);
+  }, [visible, tableName, shopId, categoryName, shop, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const chips = useMemo(() => {
     const names = [];
@@ -309,6 +343,7 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {/* Hero with shop details */}
           <ImageBackground
@@ -327,12 +362,12 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
                 <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
                   <Image source={backIcon} style={styles.heroBack} resizeMode="contain" />
                 </TouchableOpacity>
-                <Text style={styles.heroTitle} numberOfLines={1}>
+                <Text style={styles.heroTitle}>
                   {shop?.name || 'Meat Shop'}
                 </Text>
-                <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
+                {/* <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
                   <Text style={styles.heroKebab}>⋮</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> */}
               </View>
 
               <Text style={styles.heroMeta}>

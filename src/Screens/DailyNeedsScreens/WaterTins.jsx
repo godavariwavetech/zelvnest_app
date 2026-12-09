@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,7 @@ import {
   Alert,
   ActivityIndicator,
   SafeAreaView,
+  RefreshControl,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -129,27 +130,47 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
   // Delivery slots loaded from the backend (slot_timings_t), + the chosen one.
   const [slots, setSlots] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshPending = useRef(0);
+  const finishRefresh = useCallback(() => {
+    if (refreshPending.current > 0) {
+      refreshPending.current -= 1;
+      if (refreshPending.current === 0) setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (visible) {
+      setSelectedItem(null);
+      setSelectedQtyIndex(null);
+      setTinSelected(false);
+    }
+  }, [visible, store?.shop_id]);
 
   // Load the upcoming delivery slots whenever the screen opens.
   useEffect(() => {
     if (!visible) return undefined;
     let cancelled = false;
-    setSelectedSlot(null);
     getDeliverySlots(store?.location_id || 1)
       .then(list => {
         if (cancelled) return;
         setSlots(list);
-        // Pre-select the first upcoming slot so one is always chosen.
-        if (list.length) setSelectedSlot(list[0].slot_timings);
+        // Keep the current selection when it remains available after refresh.
+        setSelectedSlot(previous => list.some(slot => slot.slot_timings === previous)
+          ? previous : (list[0]?.slot_timings || null));
       })
       .catch(e => {
         console.log('[WaterTins] getDeliverySlots error:', e.message);
         if (!cancelled) setSlots([]);
+      })
+      .finally(() => {
+        if (!cancelled) finishRefresh();
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, store]);
+  }, [visible, store, refreshKey, finishRefresh]);
 
   // Load water item from API when screen opens
   useEffect(() => {
@@ -160,9 +181,6 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
     
     let cancelled = false;
     setLoading(true);
-    setSelectedQtyIndex(null);
-    setTinSelected(false);
-    setSelectedItem(null);
 
     const tableName = store?.shop_items_tb_nm;
     const shopId = store?.shop_id;
@@ -170,6 +188,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
     if (!tableName || shopId == null) {
       console.log('[WaterTins] Missing tableName or shopId:', { tableName, shopId });
       setLoading(false);
+      finishRefresh();
       return;
     }
 
@@ -196,12 +215,22 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
           console.log('[WaterTins] getItemsList error:', e.message);
           setLoading(false);
         }
+      })
+      .finally(() => {
+        if (!cancelled) finishRefresh();
       });
 
     return () => {
       cancelled = true;
     };
-  }, [visible, store]);
+  }, [visible, store, refreshKey, finishRefresh]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    refreshPending.current = 2;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const selectedQuantity = selectedItem?.quantities?.[selectedQtyIndex] || null;
   const price = selectedQuantity ? parseInt(selectedQuantity.selling_price) : 0;
@@ -238,6 +267,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {/* Hero */}
           <ImageBackground
@@ -256,12 +286,12 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
                 <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
                   <Image source={backIcon} style={styles.heroBack} resizeMode="contain" />
                 </TouchableOpacity>
-                <Text style={styles.heroTitle} numberOfLines={1}>
+                <Text style={styles.heroTitle}>
                   {name}
                 </Text>
-                <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
+                {/* <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
                   <Text style={styles.heroKebab}>⋮</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> */}
               </View>
 
               <Text style={styles.heroMeta}>{meta}</Text>

@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   StatusBar,
   TextInput,
@@ -129,6 +130,8 @@ const RestaurantsList = ({ route, navigation, onSelectShop, customer, location, 
   const [searchText, setSearchText] = useState('');
   const [loading, setLoading] = useState(false);
   const [selectedShop, setSelectedShop] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Load shops and categories from single API call
   useEffect(() => {
@@ -185,15 +188,16 @@ const RestaurantsList = ({ route, navigation, onSelectShop, customer, location, 
 
           setSubCategories(categories);
           // Set first category as selected
-          if (categories.length > 0) {
-            setSelectedSubCategory(categories[0]);
-          }
+          setSelectedSubCategory(previous =>
+            categories.find(category => category.sub_category_id === previous?.sub_category_id) || categories[0] || null
+          );
         }
       } catch (e) {
         console.log('[RestaurantsList] Error loading data:', e.message);
       } finally {
         if (!cancelled) {
           setLoading(false);
+          setRefreshing(false);
         }
       }
     };
@@ -203,7 +207,13 @@ const RestaurantsList = ({ route, navigation, onSelectShop, customer, location, 
     return () => {
       cancelled = true;
     };
-  }, [isCategory, categoryShopIds]);
+  }, [isCategory, categoryShopIds, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Get shops for the selected category
   const getCategoryShops = () => {
@@ -274,6 +284,7 @@ const RestaurantsList = ({ route, navigation, onSelectShop, customer, location, 
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
         {/* Filter Chips */}
         <View style={styles.filterChipsRow}>

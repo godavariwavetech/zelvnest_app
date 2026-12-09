@@ -20,7 +20,7 @@
 // export const BASE_URL = 'https://godavariwave.in:2413/public_app';
 
 // Local BE on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
-export const BASE_URL = 'https://godavariwave.in:2413/public_app';
+export const BASE_URL = 'https://zelvnest.com:2414/public_app';
 
 //export const BASE_URL = 'https://zelvnest.com:2414/public_app';
 

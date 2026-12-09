@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -73,7 +74,7 @@ const ShopRow = ({ item, onPress }) => {
 
       <View style={styles.info}>
         <View style={styles.nameContainer}>
-          <Text style={[styles.name, isClosed && styles.nameMuted]} numberOfLines={1}>
+          <Text style={[styles.name, isClosed && styles.nameMuted]}>
             {item.name}
           </Text>
           {isClosed && (
@@ -88,7 +89,7 @@ const ShopRow = ({ item, onPress }) => {
           </Text>
         </View>
 
-        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]} numberOfLines={1}>
+        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]}>
           {item.area}
           {item.distance ? `  •  ${item.distance}` : ''}
         </Text>
@@ -125,6 +126,8 @@ const CategoryShops = ({
   const insets = useSafeAreaInsets();
   // Shops fetched from the backend (null = still loading).
   const [apiShops, setApiShops] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   // Filter rows for this category (from getshoplist's 2nd result set).
   const [filters, setFilters] = useState([]);
   // Tapped shop -> opens its items screen (null = none open).
@@ -138,14 +141,18 @@ const CategoryShops = ({
   const isMeat = (title || '').toLowerCase().includes('meat');
 
   useEffect(() => {
+    if (visible) setSearchQuery('');
+  }, [visible]);
+
+  useEffect(() => {
     if (!visible) return;
     let cancelled = false;
     setApiShops(null);
     setFilters([]);
-    setSearchQuery(''); // Reset search when modal opens
     // No shop ids map to this subcategory -> nothing to show.
     if (!shopIds) {
       setApiShops([]);
+      setRefreshing(false);
       return;
     }
     console.log('[CategoryShops] fetch shops for "%s" shopIds=%s categoryId=%s', title, shopIds, categoryId);
@@ -159,11 +166,20 @@ const CategoryShops = ({
       .catch(e => {
         console.log('[CategoryShops] getShopList error:', e.message);
         if (!cancelled) setApiShops([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, shopIds, categoryId, locationId, title]);
+  }, [visible, shopIds, categoryId, locationId, title, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const shops = apiShops || [];
 
@@ -263,6 +279,7 @@ const CategoryShops = ({
           style={styles.list}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {filteredShops.map((item, i) => (
             <View key={item.id}>

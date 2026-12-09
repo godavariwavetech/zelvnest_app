@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -78,7 +79,7 @@ const StoreRow = ({ item, onPress }) => {
 
       <View style={styles.info}>
         <View style={styles.nameContainer}>
-          <Text style={[styles.name, isClosed && styles.nameMuted]} numberOfLines={1}>
+          <Text style={[styles.name, isClosed && styles.nameMuted]}>
             {item.name}
           </Text>
           {isClosed && (
@@ -95,7 +96,7 @@ const StoreRow = ({ item, onPress }) => {
           <Text style={[styles.metaText, isClosed && styles.metaTextMuted]}>{item.time}</Text>
         </View>
 
-        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]} numberOfLines={1}>
+        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]}>
           {item.area}  •  {item.distance}
         </Text>
       </View>
@@ -128,11 +129,13 @@ const WaterStores = ({
   const [cartOpen, setCartOpen] = useState(false);
   // Shops fetched from the backend (null = not loaded yet).
   const [apiStores, setApiStores] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!visible || !shopIds) return;
+    if (!visible) return;
     let cancelled = false;
-    setApiStores(null);
+    if (!shopIds) { setApiStores([]); setRefreshing(false); return; }
     getShopList({ shopIds, categoryId })
       .then(list => {
         if (!cancelled) setApiStores(list.map(toStoreRow));
@@ -140,11 +143,20 @@ const WaterStores = ({
       .catch(e => {
         console.log('[WaterStores] getShopList error:', e.message);
         if (!cancelled) setApiStores([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, shopIds, categoryId]);
+  }, [visible, shopIds, categoryId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Prefer backend shops once loaded; fall back to static demo data otherwise.
   const stores = apiStores != null ? apiStores : STORES;
@@ -230,6 +242,7 @@ const WaterStores = ({
           style={styles.list}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {stores.map((item, i) => (
             <View key={item.id}>

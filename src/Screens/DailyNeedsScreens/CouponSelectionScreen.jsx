@@ -4,6 +4,7 @@ import {
   Text,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   StatusBar,
   Modal,
@@ -59,6 +60,7 @@ const CouponSelectionScreen = ({
   }, [visible, entries]);
 
   const loadCoupons = async () => {
+    if (loading) return;
     try {
       setLoading(true);
       console.log('[COUPON SCREEN] Fetching coupons from API...');
@@ -174,7 +176,11 @@ const CouponSelectionScreen = ({
         </View>
 
         {/* Content */}
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={loadCoupons} />}
+        >
           {loading ? (
             <View style={styles.center}>
               <Text style={styles.loadingText}>Loading coupons...</Text>

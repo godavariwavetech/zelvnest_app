@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
   StatusBar,
@@ -138,27 +139,32 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
   const [orders, setOrders] = useState(null); // null = loading
   // The order whose details are open (null = the list). Tapping a card sets it.
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const customerId = customer?.customer_id;
 
-  useEffect(() => {
-    let cancelled = false;
+  const loadOrders = React.useCallback(async () => {
     if (!customerId) {
       setOrders([]);
-      return undefined;
+      setRefreshing(false);
+      return;
     }
-    setOrders(null);
-    getOrderList(customerId)
-      .then(list => {
-        if (!cancelled) setOrders(list);
-      })
-      .catch(e => {
-        console.log('[OrdersScreen] getOrderList error:', e.message);
-        if (!cancelled) setOrders([]);
-      });
-    return () => {
-      cancelled = true;
-    };
+    try {
+      setOrders(current => current == null ? null : current);
+      setOrders(await getOrderList(customerId));
+    } catch (e) {
+      console.log('[OrdersScreen] getOrderList error:', e.message);
+      setOrders(current => current || []);
+    } finally {
+      setRefreshing(false);
+    }
   }, [customerId]);
+
+  useEffect(() => { loadOrders(); }, [loadOrders]);
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    loadOrders();
+  };
 
   // Jump straight into the just-placed order once the list has it.
   useEffect(() => {
@@ -209,17 +215,16 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
         <View style={styles.center}>
           <ActivityIndicator size="large" color={TEAL} />
         </View>
-      ) : orders.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyText}>You have no orders yet.</Text>
-        </View>
       ) : (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
-          {orders.map(order => (
+          {orders.length === 0 ? (
+            <View style={styles.center}><Text style={styles.emptyText}>You have no orders yet.</Text></View>
+          ) : orders.map(order => (
             <OrderCard key={order.id} order={order} onPress={() => setSelectedOrder(order)} />
           ))}
         </ScrollView>

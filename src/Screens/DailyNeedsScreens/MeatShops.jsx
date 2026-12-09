@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -88,7 +89,7 @@ const ShopRow = ({ item, onPress }) => {
 
       <View style={styles.info}>
         <View style={styles.nameContainer}>
-          <Text style={[styles.name, isClosed && styles.nameMuted]} numberOfLines={2}>
+          <Text style={[styles.name, isClosed && styles.nameMuted]}>
             {item.name}
           </Text>
           {isClosed && (
@@ -96,7 +97,7 @@ const ShopRow = ({ item, onPress }) => {
           )}
         </View>
 
-        <Text style={[styles.items, isClosed && styles.itemsMuted]} numberOfLines={1}>
+        <Text style={[styles.items, isClosed && styles.itemsMuted]}>
           {item.items}
         </Text>
 
@@ -111,7 +112,7 @@ const ShopRow = ({ item, onPress }) => {
           <Text style={[styles.metaText, isClosed && styles.metaTextMuted]}>{item.time}</Text>
         </View>
 
-        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]} numberOfLines={1}>
+        <Text style={[styles.locationText, isClosed && styles.locationTextMuted]}>
           {item.area}  •  {item.distance}
         </Text>
       </View>
@@ -141,11 +142,13 @@ const MeatShops = ({
   const [selectedShop, setSelectedShop] = useState(null);
   // Shops fetched from the backend (null = not loaded yet).
   const [apiShops, setApiShops] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!visible || !shopIds) return;
+    if (!visible) return;
     let cancelled = false;
-    setApiShops(null);
+    if (!shopIds) { setApiShops([]); setRefreshing(false); return; }
     getShopList({ shopIds, categoryId })
       .then(list => {
         if (!cancelled) setApiShops(list.map(toShopRow));
@@ -153,11 +156,20 @@ const MeatShops = ({
       .catch(e => {
         console.log('[MeatShops] getShopList error:', e.message);
         if (!cancelled) setApiShops([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, shopIds, categoryId]);
+  }, [visible, shopIds, categoryId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Prefer backend shops once loaded; fall back to static demo data otherwise.
   const shops = apiShops != null ? apiShops : SHOPS;
@@ -211,6 +223,7 @@ const MeatShops = ({
           style={styles.list}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {shops.map((item, i) => (
             <View key={item.id}>

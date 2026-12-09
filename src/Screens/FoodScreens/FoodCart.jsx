@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   StatusBar,
   Modal,
@@ -136,13 +137,25 @@ const FoodCart = ({
   const [payMenuOpen, setPayMenuOpen] = useState(false);
   // Saved delivery addresses; the first is used as the default delivery address.
   const [addresses, setAddresses] = useState([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
-    if (!visible || !customerId) return;
+    if (!visible) return undefined;
+    if (!customerId) { setRefreshing(false); return undefined; }
+    let cancelled = false;
     getAddresses(customerId)
-      .then(list => setAddresses(Array.isArray(list) ? list : []))
-      .catch(e => console.log('[FoodCart] getAddresses error:', e.message));
-  }, [visible, customerId]);
+      .then(list => { if (!cancelled) setAddresses(Array.isArray(list) ? list : []); })
+      .catch(e => console.log('[FoodCart] getAddresses error:', e.message))
+      .finally(() => { if (!cancelled) setRefreshing(false); });
+    return () => { cancelled = true; };
+  }, [visible, customerId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   const selectedAddress = addresses[0] || null;
 
@@ -316,6 +329,7 @@ const FoodCart = ({
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {/* Cart Items */}
           <Text style={styles.sectionLabel}>Cart Items</Text>

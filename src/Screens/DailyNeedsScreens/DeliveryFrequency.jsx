@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Modal,
   StatusBar,
@@ -44,6 +45,8 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
   // Selected timeline_id (numeric) — what /subscription_order_placed needs.
   const [selectedFrequency, setSelectedFrequency] = useState(null);
   const [summaryModal, setSummaryModal] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Load the delivery frequencies when the screen opens.
   useEffect(() => {
@@ -56,11 +59,20 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
       .catch(e => {
         console.log('[DeliveryFrequency] getSubscriptionTimeline error:', e.message);
         if (!cancelled) setTimelines(FALLBACK_TIMELINES);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible]);
+  }, [visible, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Map timeline rows into renderable options.
   const options = (timelines || FALLBACK_TIMELINES).map(t => ({
@@ -109,6 +121,7 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           >
             {/* Section Title */}
             <Text style={styles.sectionTitle}>Select Delivery Frequency</Text>

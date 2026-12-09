@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Modal,
   StatusBar,
@@ -142,17 +143,22 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
   const [items, setItems] = useState(null);
   // Active filter chip ('All' = no filter).
   const [activeFilter, setActiveFilter] = useState('All');
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const tableName = shop?.shop_items_tb_nm;
   const shopId = shop?.shop_id;
   const cartEnabled = typeof onAdd === 'function';
 
+  useEffect(() => {
+    if (visible) setActiveFilter('All');
+  }, [visible, shopId]);
+
   // Load the shop's items when the screen opens / the shop changes.
   useEffect(() => {
     if (!visible || !tableName || shopId == null) return;
     let cancelled = false;
-    setItems(null);
-    setActiveFilter('All');
+    if (refreshKey === 0) setItems(null);
     getItemsList(tableName, shopId)
       .then(list => {
         if (cancelled) return;
@@ -169,11 +175,20 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
       .catch(e => {
         console.log('[ShopItems] getItemsList error:', e.message);
         if (!cancelled) setItems([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, tableName, shopId, categoryName]);
+  }, [visible, tableName, shopId, categoryName, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Chip labels: "All" + the distinct filter names for this shop.
   const chips = useMemo(() => {
@@ -211,7 +226,7 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
             <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
               <Image source={backIcon} style={styles.backArrow} resizeMode="contain" />
             </TouchableOpacity>
-            <Text style={styles.headerTitle} numberOfLines={1}>
+            <Text style={styles.headerTitle}>
               {shop?.name || 'Shop'}
             </Text>
             <TouchableOpacity style={styles.headerHeart} activeOpacity={0.7}>
@@ -255,6 +270,7 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
             style={styles.grid}
             contentContainerStyle={styles.gridContent}
             showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           >
             <View style={styles.gridWrap}>
               {shownItems.map(item => (

@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   TextInput,
   Modal,
@@ -286,6 +287,8 @@ const GroceryItems = ({
   // Sort applied to the grid (Filter button) and whether its sheet is open.
   const [sortBy, setSortBy] = useState('relevance');
   const [sortOpen, setSortOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   // Load this category's shops (+ their filter_names for the sidebar), then every
   // shop's own items combined into one grid. The items that back the grid come
@@ -295,14 +298,11 @@ const GroceryItems = ({
   useEffect(() => {
     if (!visible) return undefined;
     let cancelled = false;
-    setApiItems(null);
-    setActiveFilter(ALL_ID);
-    setShops([]);
-    setFilters([]);
+    if (refreshKey === 0) setApiItems(null);
 
     const loadFromSubCategory = () => {
       if (!subCategoryId) {
-        if (!cancelled) setApiItems([]);
+        if (!cancelled) { setApiItems([]); setRefreshing(false); }
         return;
       }
       getGroceryCategoryItems(subCategoryId)
@@ -337,20 +337,20 @@ const GroceryItems = ({
                 shop_image: shopMap[item.shop_id]?.shop_image || item.shop_image || '',
               }));
               
-              if (!cancelled) setApiItems(enrichedList.map(toProductCard));
+              if (!cancelled) { setApiItems(enrichedList.map(toProductCard)); setRefreshing(false); }
             } catch (e) {
               console.log('[GroceryItems] Error fetching shop details:', e.message);
               // Fallback: use items as-is
-              if (!cancelled) setApiItems(list.map(toProductCard));
+              if (!cancelled) { setApiItems(list.map(toProductCard)); setRefreshing(false); }
             }
           } else {
             // No shops, use items as-is
-            if (!cancelled) setApiItems(list.map(toProductCard));
+            if (!cancelled) { setApiItems(list.map(toProductCard)); setRefreshing(false); }
           }
         })
         .catch(e => {
           console.log('[GroceryItems] getGroceryCategoryItems error:', e.message);
-          if (!cancelled) setApiItems([]);
+          if (!cancelled) { setApiItems([]); setRefreshing(false); }
         });
     };
 
@@ -394,6 +394,7 @@ const GroceryItems = ({
           const combined = lists.flat().map(toProductCard);
           console.log('[GroceryItems] combined %d item(s) across %d shop(s)', combined.length, withTables.length);
           setApiItems(combined);
+          setRefreshing(false);
         });
       })
       .catch(e => {
@@ -407,7 +408,20 @@ const GroceryItems = ({
     return () => {
       cancelled = true;
     };
+  }, [visible, shopIds, categoryId, locationId, subCategoryId, title, refreshKey]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setActiveFilter(ALL_ID);
+    setShops([]);
+    setFilters([]);
   }, [visible, shopIds, categoryId, locationId, subCategoryId, title]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   // Prefer backend items once loaded; fall back to static demo data while loading
   // or when no subcategory id was passed.
@@ -504,6 +518,22 @@ const GroceryItems = ({
       }
       
       statusMap[String(shop.shop_id)] = { is_active: isActive };
+      console.log('[SHOP TIMING STATUS]', {
+        shopName: shop.shop_name || shop.name,
+        shopId: shop.shop_id,
+        openingTimes: {
+          slot1: shop.shop_open_time_1,
+          slot2: shop.shop_open_time_2,
+          default: shop.shop_open_time,
+        },
+        closingTimes: {
+          slot1: shop.shop_close_time_1,
+          slot2: shop.shop_close_time_2,
+          default: shop.shop_close_time,
+        },
+        currentTime: `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`,
+        finalStatus: isActive ? 'OPEN' : 'CLOSING',
+      });
     });
 
     setShopStatusMap(statusMap);
@@ -700,6 +730,7 @@ const GroceryItems = ({
                 style={styles.grid}
                 contentContainerStyle={styles.gridContent}
                 showsVerticalScrollIndicator={false}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
               >
                 <View style={styles.gridWrap}>
                   {gridItems.map(item => (

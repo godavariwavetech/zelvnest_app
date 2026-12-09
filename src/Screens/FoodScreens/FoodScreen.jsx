@@ -297,6 +297,7 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
       .catch(e => console.log('[FOOD] getBanners error:', e.message));
     const shopP = getShopList({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID })
       .then(list => {
+        console.log('[FOOD] Popular Restaurants Near You:', list);
         if (!cancelled) setShops(list);
       })
       .catch(e => console.log('[FOOD] getShopList error:', e.message));

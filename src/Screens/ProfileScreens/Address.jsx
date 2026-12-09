@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  RefreshControl,
 } from 'react-native';
 import {
   widthPercentageToDP as wp,
@@ -36,20 +37,31 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
   const [formCoords, setFormCoords] = useState(null); // coords to prefill the form, if any
   const [formAddress, setFormAddress] = useState(''); // full address to prefill the form, if any
   const [editAddress, setEditAddress] = useState(null); // address being edited, if any
+  const [refreshing, setRefreshing] = useState(false);
 
-  const loadAddresses = useCallback(() => {
+  const loadAddresses = useCallback(async () => {
     if (!customerId) {
       setAddresses([]);
+      setRefreshing(false);
       return;
     }
-    setAddresses(null);
-    getAddresses(customerId)
-      .then(setAddresses)
-      .catch(e => {
-        console.log('[Address] getAddresses error:', e.message);
-        setAddresses([]);
-      });
+    try {
+      setAddresses(current => current == null ? null : current);
+      const rows = await getAddresses(customerId);
+      setAddresses(rows);
+    } catch (e) {
+      console.log('[Address] getAddresses error:', e.message);
+      setAddresses(current => current || []);
+    } finally {
+      setRefreshing(false);
+    }
   }, [customerId]);
+
+  const onRefresh = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    loadAddresses();
+  }, [loadAddresses, refreshing]);
 
   useEffect(() => {
     loadAddresses();
@@ -134,18 +146,19 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
         <View style={styles.center}>
           <ActivityIndicator size="large" color={TEAL} />
         </View>
-      ) : addresses.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyText}>No saved addresses yet.</Text>
-          <Text style={styles.emptySub}>Tap the + button to add one.</Text>
-        </View>
       ) : (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
-          {addresses.map(addr => {
+          {addresses.length === 0 ? (
+            <View style={styles.center}>
+              <Text style={styles.emptyText}>No saved addresses yet.</Text>
+              <Text style={styles.emptySub}>Tap the + button to add one.</Text>
+            </View>
+          ) : addresses.map(addr => {
             const isSelected = selectedAddress?.id === addr.id;
             return (
               <View key={addr.id} style={[styles.card, isSelected && styles.cardSelected]}>

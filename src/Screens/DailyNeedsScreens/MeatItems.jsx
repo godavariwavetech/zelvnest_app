@@ -156,12 +156,12 @@ const MeatItems = ({ visible, onClose, shop, cart = {}, onAdd, onDec, onRemove }
                 <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
                   <Image source={backIcon} style={styles.heroBack} resizeMode="contain" />
                 </TouchableOpacity>
-                <Text style={styles.heroTitle} numberOfLines={1}>
+                <Text style={styles.heroTitle}>
                   {name}
                 </Text>
-                <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
+                {/* <TouchableOpacity style={styles.heroKebabBtn} activeOpacity={0.7}>
                   <Text style={styles.heroKebab}>⋮</Text>
-                </TouchableOpacity>
+                </TouchableOpacity> */}
               </View>
 
               <Text style={styles.heroMeta}>{meta}</Text>

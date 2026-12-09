@@ -94,8 +94,10 @@ const LocationDetails = ({ customer, onSaved, onBack }) => {
       Alert.alert('Please log in', 'We could not find your account.');
       return;
     }
-    if (!name.trim()) return Alert.alert('Missing name', 'Please enter the receiver name.');
-    if (!/^\d{10}$/.test(mobile.trim().replace(/^\+?91/, ''))) {
+    if (name.trim() && !/^\p{L}[\p{L}\p{M} ]*$/u.test(name.trim())) {
+      return Alert.alert('Invalid name', 'Name should contain only letters and spaces.');
+    }
+    if (mobile.trim() && !/^\d{10}$/.test(mobile.trim())) {
       return Alert.alert('Invalid mobile', 'Please enter a valid 10-digit mobile number.');
     }
     if (!building.trim()) {

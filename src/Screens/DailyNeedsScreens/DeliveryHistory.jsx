@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   Modal,
   StatusBar,
@@ -79,15 +80,18 @@ const HistoryCard = ({ item }) => {
 const DeliveryHistory = ({ visible, onClose, subscriptionId, customerId }) => {
   const insets = useSafeAreaInsets();
   const [history, setHistory] = useState(null); // null = loading
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!visible) return undefined;
     if (!subscriptionId || !customerId) {
       setHistory([]);
+      setRefreshing(false);
       return undefined;
     }
     let cancelled = false;
-    setHistory(null);
+    if (refreshKey === 0) setHistory(null);
     getSubscriptionHistory(customerId, subscriptionId)
       .then(list => {
         if (!cancelled) setHistory(list);
@@ -95,11 +99,20 @@ const DeliveryHistory = ({ visible, onClose, subscriptionId, customerId }) => {
       .catch(e => {
         console.log('[DeliveryHistory] getSubscriptionHistory error:', e.message);
         if (!cancelled) setHistory([]);
+      })
+      .finally(() => {
+        if (!cancelled) setRefreshing(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, subscriptionId, customerId]);
+  }, [visible, subscriptionId, customerId, refreshKey]);
+
+  const onRefresh = () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshKey(key => key + 1);
+  };
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -125,17 +138,14 @@ const DeliveryHistory = ({ visible, onClose, subscriptionId, customerId }) => {
           <View style={styles.center}>
             <ActivityIndicator size="large" color={TEAL} />
           </View>
-        ) : history.length === 0 ? (
-          <View style={styles.center}>
-            <Text style={styles.emptyText}>No deliveries yet.</Text>
-          </View>
         ) : (
           <ScrollView
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           >
-            {history.map(item => (
+            {history.length === 0 ? <Text style={styles.emptyText}>No deliveries yet.</Text> : history.map(item => (
               <HistoryCard key={item.id} item={item} />
             ))}
           </ScrollView>

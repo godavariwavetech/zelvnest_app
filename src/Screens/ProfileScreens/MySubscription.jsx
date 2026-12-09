@@ -5,6 +5,7 @@ import {
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   ActivityIndicator,
   TouchableOpacity,
   Modal,
@@ -129,22 +130,33 @@ const MySubscription = ({ onBack, customer }) => {
   const [subs, setSubs] = useState(null); // null = loading
   // The subscription whose details are open (null = list view).
   const [selectedSub, setSelectedSub] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const customerId = customer?.customer_id;
 
   // Load (and silently refresh) this customer's subscriptions. Keeps the current
   // list visible during a refresh so there's no spinner flash after a pause.
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     if (!customerId) {
       setSubs([]);
+      setRefreshing(false);
       return;
     }
-    getSubscriptionOrders(customerId)
-      .then(list => setSubs(list))
-      .catch(e => {
-        console.log('[MySubscription] getSubscriptionOrders error:', e.message);
-        setSubs(prev => prev || []);
-      });
+    try {
+      const list = await getSubscriptionOrders(customerId);
+      setSubs(list);
+    } catch (e) {
+      console.log('[MySubscription] getSubscriptionOrders error:', e.message);
+      setSubs(prev => prev || []);
+    } finally {
+      setRefreshing(false);
+    }
   }, [customerId]);
+
+  const onRefresh = useCallback(() => {
+    if (refreshing) return;
+    setRefreshing(true);
+    load();
+  }, [load, refreshing]);
 
   useEffect(() => {
     load();
@@ -172,17 +184,16 @@ const MySubscription = ({ onBack, customer }) => {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={TEAL} />
         </View>
-      ) : subs.length === 0 ? (
-        <View style={styles.center}>
-          <Text style={styles.emptyText}>You have no subscriptions yet.</Text>
-        </View>
       ) : (
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
-          {subs.map(item => (
+          {subs.length === 0 ? (
+            <View style={styles.center}><Text style={styles.emptyText}>You have no subscriptions yet.</Text></View>
+          ) : subs.map(item => (
             <SubscriptionCard key={item.id} item={item} onPress={setSelectedSub} />
           ))}
         </ScrollView>

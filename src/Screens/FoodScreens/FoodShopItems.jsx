@@ -10,6 +10,7 @@ import {
   TextInput,
   FlatList,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -216,6 +217,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   
   // Cart visibility state
   const [cartOpen, setCartOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Menu (item names) bottom-sheet. Selecting a name pins the grid to that item.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -228,6 +230,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
     
     // Check if shop is explicitly marked inactive
     let status = !(shop.shop_active_status === 1 || shop.shop_active_status === '1');
+    let currentTimeForLog = 'not compared';
     
     // If marked active, check operating hours
     if (!status) {
@@ -235,6 +238,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
       const currentTimeHours = now.getHours();
       const currentTimeMinutes = now.getMinutes();
       const currentTime = currentTimeHours * 60 + currentTimeMinutes;
+      currentTimeForLog = `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`;
       
       let isWithinOperatingHours = false;
       const timeSlots = [];
@@ -280,6 +284,22 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
       }
     }
     
+    console.log('[SHOP TIMING STATUS]', {
+      shopName: shop.shop_name || shop.name,
+      shopId: shop.shop_id,
+      openingTimes: {
+        slot1: shop.shop_open_time_1,
+        slot2: shop.shop_open_time_2,
+        default: shop.shop_open_time,
+      },
+      closingTimes: {
+        slot1: shop.shop_close_time_1,
+        slot2: shop.shop_close_time_2,
+        default: shop.shop_close_time,
+      },
+      currentTime: currentTimeForLog,
+      finalStatus: status ? 'OPEN' : 'CLOSING',
+    });
     setIsShopInactive(!status);
   }, [shop]);
 
@@ -348,6 +368,30 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
       cancelled = true;
     };
   }, [shop]);
+
+  const onRefresh = async () => {
+    if (refreshing || !shop?.shop_items_tb_nm) return;
+    setRefreshing(true);
+    try {
+      const [itemsList, { filters }] = await Promise.all([
+        getItemsList(shop.shop_items_tb_nm, shop.shop_id),
+        getShopListFull({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID }),
+      ]);
+      setItems(itemsList);
+      const shopId = String(shop.shop_id);
+      const names = [];
+      (filters || []).forEach(f => {
+        const name = String(f.filter_name || '').trim();
+        if (!name) return;
+        if ((f.shopIds || []).some(id => String(id) === shopId) && !names.includes(name)) names.push(name);
+      });
+      setShopFilterNames(names);
+    } catch (e) {
+      console.log('[FoodShopItems] refresh error:', e.message);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   // Category chips: this shop's filter_names from /getshoplist, with a fallback to
   // the items' distinct filter_one tags while the filters load / if none exist.
@@ -501,9 +545,9 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
               {shop.shop_name}
             </Text>
 
-            <TouchableOpacity style={styles.heroMoreBtn} activeOpacity={0.7}>
+            {/* <TouchableOpacity style={styles.heroMoreBtn} activeOpacity={0.7}>
               <Text style={styles.heroMoreIcon}>⋮</Text>
-            </TouchableOpacity>
+            </TouchableOpacity> */}
           </View>
 
           {/* Shop Details: Delivery, Rating, Search */}
@@ -574,6 +618,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           // Re-render rows when the cart changes (otherwise FlatList keeps the old
           // row and the ADD button never switches to the quantity stepper).
           extraData={cartEntries}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           keyExtractor={(item, index) => `${item.id || item.item_id || index}`}
           numColumns={2}
           columnWrapperStyle={styles.columnWrapper}

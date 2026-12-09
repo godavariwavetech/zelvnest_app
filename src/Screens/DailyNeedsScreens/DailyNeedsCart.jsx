@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
   Image,
   StyleSheet,
   ScrollView,
+  RefreshControl,
   TouchableOpacity,
   StatusBar,
   Modal,
@@ -407,6 +408,15 @@ const DailyNeedsCart = ({
   const { openOrder } = useOrderNav();
   // Numeric id (order_lst_t.id) of the order just placed, for Track order.
   const [placedOrderId, setPlacedOrderId] = useState(null);
+  const [cartRefreshing, setCartRefreshing] = useState(false);
+  const [cartRefreshKey, setCartRefreshKey] = useState(0);
+  const cartRefreshPending = useRef(0);
+  const finishCartRefresh = useCallback(() => {
+    if (cartRefreshPending.current > 0) {
+      cartRefreshPending.current -= 1;
+      if (cartRefreshPending.current === 0) setCartRefreshing(false);
+    }
+  }, []);
 
   // Maps for both Food (category_id 1) and Daily Essentials (category_id 2)
   // shop_id -> { sub_category_name, sub_category_id, category_id, category_name }
@@ -468,7 +478,7 @@ const DailyNeedsCart = ({
     return () => {
       cancelled = true;
     };
-  }, [visible]);
+  }, [visible, cartRefreshKey, finishCartRefresh]);
 
   // Helper: Get the sub-category and category info for an item based on its shop_id
   const getCategoryInfoForItem = useCallback((item) => {
@@ -517,7 +527,7 @@ const DailyNeedsCart = ({
     }
     const index = Math.abs(hash) % SUB_CATEGORY_COLORS.length;
     return SUB_CATEGORY_COLORS[index];
-  }, []);
+  }, [cartRefreshKey, finishCartRefresh]);
 
   // Flips to the "Order Confirmed!" success screen once Place Order is tapped.
   const [orderPlaced, setOrderPlaced] = useState(false);
@@ -610,10 +620,10 @@ const DailyNeedsCart = ({
   const customerId = customer?.customer_id ?? customer?.id;
   // App-wide selected delivery address (shared with Home header + Address screen).
   const { selectedAddress: globalAddress, selectAddress: setGlobalAddress } = useSelectedAddress();
-  const loadAddresses = useCallback(() => {
-    if (!customerId) return;
-    getAddresses(customerId)
-      .then(list => {
+  const loadAddresses = useCallback(async () => {
+    if (!customerId) { finishCartRefresh(); return; }
+    try {
+      const list = await getAddresses(customerId);
         setAddresses(list);
         // Prefer the app-wide selected address, then the current local choice,
         // else the first saved address.
@@ -622,13 +632,16 @@ const DailyNeedsCart = ({
           if (prev && list.some(a => a.id === prev)) return prev;
           return list[0]?.id ?? null;
         });
-      })
-      .catch(e => console.log('[CART] getAddresses error:', e.message));
-  }, [customerId, globalAddress]);
+    } catch (e) {
+      console.log('[CART] getAddresses error:', e.message);
+    } finally {
+      finishCartRefresh();
+    }
+  }, [customerId, globalAddress, finishCartRefresh]);
 
   useEffect(() => {
     if (visible) loadAddresses();
-  }, [visible, loadAddresses]);
+  }, [visible, loadAddresses, cartRefreshKey]);
 
   // Keep the cart's choice in step if the app-wide selection changes elsewhere.
   useEffect(() => {
@@ -735,7 +748,14 @@ const DailyNeedsCart = ({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chargeShopId, chargeCategoryId, location]);
+  }, [chargeShopId, chargeCategoryId, location, cartRefreshKey, finishCartRefresh]);
+
+  const onRefresh = () => {
+    if (cartRefreshing) return;
+    cartRefreshPending.current = 4;
+    setCartRefreshing(true);
+    setCartRefreshKey(key => key + 1);
+  };
 
   // Billing, derived live from the cart entries and each line's chosen variant.
   const subtotal = entries.reduce((s, e) => s + unitPriceOf(e.item) * e.qty, 0);
@@ -1050,6 +1070,7 @@ const DailyNeedsCart = ({
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={cartRefreshing} onRefresh={onRefresh} />}
       >
         {/* Cart items (live), grouped by main category then sub-category */}
         {hasItems ? (
