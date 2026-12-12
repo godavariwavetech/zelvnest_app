@@ -25,6 +25,7 @@ import MeatDetails from './MeatDetails';
 import { getItemsList } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
+import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -98,8 +99,11 @@ const filterMatches = (itemTag, filterName) => {
   return !!a && !!b && (a.includes(b) || b.includes(a));
 };
 
-const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) => (
-  <TouchableOpacity style={styles.card} activeOpacity={0.9} onPress={() => onOpen && onOpen(item)}>
+const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) => {
+  // Inactive in this shop: real details shown, ordering blocked.
+  const unavailable = isItemUnavailable(item);
+  return (
+  <TouchableOpacity style={[styles.card, unavailable && styles.cardUnavailable]} activeOpacity={0.9} onPress={() => onOpen && onOpen(item)}>
     <View style={styles.cardImage}>
       <Image source={item.image} style={styles.cardImageInner} resizeMode="cover" />
 
@@ -122,7 +126,7 @@ const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) 
                 <Text style={styles.qtySign}>−</Text>
               </TouchableOpacity>
               <Text style={styles.qtyValue}>{qty}</Text>
-              <TouchableOpacity style={styles.qtyBtn} activeOpacity={0.7} onPress={() => {
+              <TouchableOpacity style={styles.qtyBtn} activeOpacity={unavailable ? 1 : 0.7} disabled={unavailable} onPress={() => {
                 console.log('[ItemCard] incrementing item:', { id: item.id, shopName: item.shop_name, shopImage: item.shop_image });
                 onAdd && onAdd(item);
               }}>
@@ -130,7 +134,7 @@ const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) 
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity style={styles.addBtn} activeOpacity={0.8} onPress={() => {
+            <TouchableOpacity style={[styles.addBtn, unavailable && styles.addBtnDisabled]} activeOpacity={unavailable ? 1 : 0.8} disabled={unavailable} onPress={() => {
               console.log('[ItemCard] adding item:', { id: item.id, shopName: item.shop_name, shopImage: item.shop_image });
               onAdd && onAdd(item);
             }}>
@@ -140,6 +144,8 @@ const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) 
         </View>
       )}
     </View>
+
+    {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
 
     <Text style={styles.cardName} numberOfLines={1}>
       {item.name}
@@ -156,7 +162,8 @@ const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) 
       )}
     </View>
   </TouchableOpacity>
-);
+  );
+};
 
 /**
  * Meat shop items screen with shop details header.
@@ -486,6 +493,17 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
 export default MeatShopItems;
 
 const styles = StyleSheet.create({
+  // Inactive in this shop (item-level active_status '1').
+  cardUnavailable: { opacity: 0.72 },
+  unavailableTag: {
+    fontSize: wp('2.9%'),
+    fontWeight: '700',
+    color: '#C2410C',
+    marginTop: 2,
+  },
+  addBtnDisabled: { backgroundColor: '#E6E8EA', borderColor: '#E6E8EA' },
+  addBtnTextDisabled: { color: '#9AA0A6' },
+
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',

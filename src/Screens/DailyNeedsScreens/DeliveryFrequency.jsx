@@ -19,21 +19,12 @@ import {
 
 import SubscriptionSummary from './SubscriptionSummar';
 import { getSubscriptionTimeline } from '../../api/subscription';
+import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 
 const backIcon = require('../../assets/icons/back.png');
 const calendarIcon = require('../../assets/icons/calender.png');
 
 const TEAL = '#0E7C9D';
-
-// Fallback frequencies (shape mirrors /get_subscription_timeline) shown while the
-// API loads or if it fails. Ids match subscription_timeline rows.
-const FALLBACK_TIMELINES = [
-  { id: 1, timeline: 'Daily', interval_days: 1 },
-  { id: 2, timeline: 'Every 2 Days', interval_days: 2 },
-  { id: 5, timeline: 'Every 3 Days', interval_days: 3 },
-  { id: 6, timeline: 'Every 4 Days', interval_days: 4 },
-  { id: 7, timeline: 'Every 5 Days', interval_days: 5 },
-];
 
 const describeFrequency = days =>
   Number(days) === 1 ? 'Get water every day.' : `Once in ${days} days.`;
@@ -47,18 +38,24 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
   const [summaryModal, setSummaryModal] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [loadError, setLoadError] = useState(false);
 
-  // Load the delivery frequencies when the screen opens.
+  // Load the delivery frequencies when the screen opens. subscription_timeline
+  // is the only source — there is no local list to fall back to.
   useEffect(() => {
     if (!visible) return undefined;
     let cancelled = false;
+    setLoadError(false);
     getSubscriptionTimeline()
       .then(list => {
-        if (!cancelled) setTimelines(Array.isArray(list) && list.length ? list : FALLBACK_TIMELINES);
+        if (!cancelled) setTimelines(Array.isArray(list) ? list : []);
       })
       .catch(e => {
         console.log('[DeliveryFrequency] getSubscriptionTimeline error:', e.message);
-        if (!cancelled) setTimelines(FALLBACK_TIMELINES);
+        if (!cancelled) {
+          setTimelines([]);
+          setLoadError(true);
+        }
       })
       .finally(() => {
         if (!cancelled) setRefreshing(false);
@@ -75,7 +72,7 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
   };
 
   // Map timeline rows into renderable options.
-  const options = (timelines || FALLBACK_TIMELINES).map(t => ({
+  const options = (timelines || []).map(t => ({
     id: t.id,
     title: t.timeline,
     description: describeFrequency(t.interval_days),
@@ -126,7 +123,18 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
             {/* Section Title */}
             <Text style={styles.sectionTitle}>Select Delivery Frequency</Text>
 
-            {/* Frequency Options */}
+            {/* Frequency Options — live subscription_timeline rows only. */}
+            {timelines === null ? (
+              <LoadingState color={TEAL} />
+            ) : loadError ? (
+              <ErrorState
+                message="Could not load delivery frequencies."
+                onRetry={() => setRefreshKey(k => k + 1)}
+                color={TEAL}
+              />
+            ) : options.length === 0 ? (
+              <EmptyState message="No delivery frequencies are configured yet." />
+            ) : (
             <View style={styles.optionsContainer}>
               {options.map((option) => {
                 const isSelected = selectedFrequency === option.id;
@@ -155,6 +163,7 @@ const DeliveryFrequency = ({ visible, onClose, data, onSelectFrequency, customer
                 );
               })}
             </View>
+            )}
           </ScrollView>
 
           {/* Continue Button */}

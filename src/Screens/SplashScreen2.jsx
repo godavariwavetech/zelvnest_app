@@ -12,6 +12,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const splashScreenBg = require('../assets/splashScreenBg.png');
+// The app's existing logo, the same asset the other splash screen and the Home
+// header already use.
+const appLogo = require('../assets/appLogo2.png');
 
 const SplashScreen2 = ({ onDone, duration = 3000 }) => {
   const insets = useSafeAreaInsets();
@@ -72,6 +75,9 @@ const SplashScreen2 = ({ onDone, duration = 3000 }) => {
     <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
       {/* Tagline text with letter-by-letter 3D animation */}
       <View style={styles.taglineContainer}>
+        {/* App logo, centred directly above the tagline. */}
+        <Image source={appLogo} style={styles.logo} resizeMode="contain" />
+
         <View style={styles.animatedTextWrapper}>
           {/* First line */}
           {line1Array.map((char, index) => (
@@ -157,6 +163,17 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: wp('5%'),
     marginBottom: hp('10%')
+  },
+  // Width scales with the screen, but the HEIGHT is in hp() on purpose: the
+  // tight dimension on this screen is vertical, because the illustration below
+  // is absolutely positioned (bottom: 50, height: 25%) and the tagline block is
+  // centred above it. A width-derived height overlapped that illustration on
+  // short screens (320x480). `contain` keeps the artwork's aspect ratio inside
+  // whatever box this works out to, so it never stretches.
+  logo: {
+    width: wp('55%'),
+    height: hp('12%'),
+    marginBottom: hp('2%'),
   },
   animatedTextWrapper: {
     flexDirection: 'row',

@@ -19,6 +19,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 import { sendLoginOtp, customerLogin } from '../api/auth';
+import { updateCustomerProfile } from '../api/profile';
 import { getTestLoginOtp } from '../api/config';
 
 const loginBg = require('../assets/loginBgImg.png');
@@ -31,11 +32,23 @@ const TEXT_MUTED = '#6B7280';
 const OTP_LENGTH = 4;
 const RESEND_SECONDS = 26;
 
+// Letters and spaces only, must start with a letter — same rule My Account uses,
+// so a name accepted here is never rejected when the customer edits it later.
+const NAME_PATTERN = /^\p{L}[\p{L}\p{M} ]*$/u;
+
 function OtpScreen({ phone = '9965822588', loginotp = '', onContinue, onResend = null }) {
   const [otp, setOtp] = useState(Array(OTP_LENGTH).fill(''));
   const [seconds, setSeconds] = useState(RESEND_SECONDS);
   const [expectedOtp, setExpectedOtp] = useState(String(loginotp));
   const [loading, setLoading] = useState(false);
+  // /customerlogin creates the customer row with nothing but the phone number
+  // (insertcustomerMdl), so a first-time login comes back with no
+  // customer_name. Ask for it here instead of letting the app open on a profile
+  // that has no name — everything downstream (Profile header, the name on the
+  // order) reads customer_name.
+  const [askName, setAskName] = useState(false);
+  const [pendingCustomer, setPendingCustomer] = useState(null);
+  const [name, setName] = useState('');
   const inputs = useRef([]);
   // While the keyboard is open, pull the card up so the Continue button isn't
   // hidden behind the keyboard.
@@ -125,13 +138,66 @@ function OtpScreen({ phone = '9965822588', loginotp = '', onContinue, onResend =
       const res = await customerLogin(phone);
       if (res && res.status === 200) {
         console.log('[OTP] Login success:', res.data);
-        if (onContinue) onContinue(res.data);
+        const savedName = String(res.data?.customer_name || '').trim();
+        if (savedName) {
+          if (onContinue) onContinue(res.data);
+        } else {
+          // First login (or an account that never got a name): collect it before
+          // entering the app.
+          setPendingCustomer(res.data);
+          setAskName(true);
+        }
       } else {
         console.log('[OTP] Login failed:', res);
         Alert.alert('Login failed', 'Something went wrong. Please try again.');
       }
     } catch (e) {
       console.log('[OTP] Login error:', e.message);
+      Alert.alert('Network error', 'Could not reach the server. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Save the name on the customer row, then hand the enriched customer to the
+  // app so the Profile header shows it straight away (instead of the
+  // "Complete your profile" prompt a nameless account would get).
+  const handleSaveName = async () => {
+    const trimmed = name.trim().replace(/\s+/g, ' ');
+    if (trimmed.length < 2) {
+      Alert.alert('Enter your name', 'Please enter your name so we know who to deliver to.');
+      return;
+    }
+    if (!NAME_PATTERN.test(trimmed)) {
+      Alert.alert('Invalid name', 'Name should contain only letters and spaces.');
+      return;
+    }
+    const customerId = pendingCustomer?.customer_id ?? pendingCustomer?.id;
+    if (!customerId) {
+      // Nothing to save against — don't strand the customer on this step.
+      if (onContinue) onContinue({ ...pendingCustomer, customer_name: trimmed });
+      return;
+    }
+    try {
+      setLoading(true);
+      // A brand-new row has no email / dob / image yet, so there is nothing to
+      // preserve beyond the phone number the row was created with.
+      const res = await updateCustomerProfile({
+        customerId,
+        name: trimmed,
+        mobile: pendingCustomer?.customer_mobile_number || phone,
+        email: '',
+        dob: '',
+        previousImage: '',
+      });
+      if (res && res.status === 200) {
+        if (onContinue) onContinue({ ...pendingCustomer, customer_name: trimmed });
+      } else {
+        console.log('[OTP] Save name failed:', res);
+        Alert.alert('Could not save your name', 'Please try again.');
+      }
+    } catch (e) {
+      console.log('[OTP] Save name error:', e.message);
       Alert.alert('Network error', 'Could not reach the server. Please try again.');
     } finally {
       setLoading(false);
@@ -160,6 +226,42 @@ function OtpScreen({ phone = '9965822588', loginotp = '', onContinue, onResend =
           showsVerticalScrollIndicator={false}
         >
           <View style={[styles.card, kbOpen && styles.cardKbOpen]}>
+            {askName ? (
+              <>
+                <Text style={styles.title}>What's your name?</Text>
+                <Text style={styles.subtitle}>
+                  We'll use it on your orders and deliveries.
+                </Text>
+
+                <TextInput
+                  style={styles.nameInput}
+                  value={name}
+                  onChangeText={setName}
+                  placeholder="Full name"
+                  placeholderTextColor="#9CA3AF"
+                  autoCapitalize="words"
+                  autoCorrect={false}
+                  maxLength={40}
+                  returnKeyType="done"
+                  autoFocus
+                  onSubmitEditing={handleSaveName}
+                />
+
+                <TouchableOpacity
+                  style={[styles.button, loading && styles.buttonDisabled]}
+                  activeOpacity={0.85}
+                  onPress={handleSaveName}
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.buttonText}>Continue</Text>
+                  )}
+                </TouchableOpacity>
+              </>
+            ) : (
+              <>
             <Text style={styles.title}>OTP Verification</Text>
             <Text style={styles.subtitle}>We Have Sent a verification code to</Text>
             <Text style={styles.phone}>+91 {phone}</Text>
@@ -205,6 +307,8 @@ function OtpScreen({ phone = '9965822588', loginotp = '', onContinue, onResend =
                 <Text style={styles.buttonText}>Continue</Text>
               )}
             </TouchableOpacity>
+              </>
+            )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -293,6 +397,18 @@ const styles = StyleSheet.create({
   },
   otpBoxFilled: {
     borderColor: PRIMARY,
+  },
+  // Name step (first-time login).
+  nameInput: {
+    marginTop: hp(3),
+    height: hp('6%'),
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: wp(5),
+    fontSize: wp('4.5%'),
+    color: TEXT_DARK,
   },
   resend: {
     marginTop: hp('2%'),

@@ -97,6 +97,23 @@ type Props = {
  * Reusable bottom tab bar (matches bottomTabImg.jpeg).
  * Floats at the bottom and highlights the active tab as a teal pill.
  */
+/**
+ * Height the bar actually occupies on screen.
+ *
+ * The bar is `position: absolute; bottom: 0`, so it sits OVER whatever screen
+ * is mounted rather than taking layout space. Any screen underneath it has to
+ * add this much bottom padding or its last element ends up behind the bar and
+ * cannot be reached. Mirrors the bar's own box below: paddingTop + the tab row
+ * (the taller of icon / label line, plus its vertical padding) + paddingBottom.
+ */
+export const useBottomTabBarHeight = () => {
+  const insets = useSafeAreaInsets();
+  const iconSize = wp('4%');
+  const labelLine = wp('3.4%') * 1.3; // fontSize * approx line-height
+  const rowHeight = Math.max(iconSize, labelLine) + hp('0.9%') * 2;
+  return hp('1.2%') + rowHeight + Math.max(insets.bottom, 10);
+};
+
 const BottomTabBar = ({ active, onChange }: Props) => {
   const insets = useSafeAreaInsets();
   const iconSize = wp('4%');

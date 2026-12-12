@@ -352,6 +352,9 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
           <Text style={styles.note}>
             Please book your water can at least 2 hours in advance to ensure timely delivery.
           </Text>
+          <Text style={[styles.note, styles.noteSecondary]}>
+            Delivery charges will be applied based on the floor level.
+          </Text>
         </ScrollView>
 
         {/* Bottom bar */}
@@ -908,6 +911,12 @@ const styles = StyleSheet.create({
     marginBottom: hp('2%'),
     paddingHorizontal: wp('8%'),
     lineHeight: 18,
+  },
+  // Second note sits directly beneath the first, so it drops the duplicated top
+  // margin — the first note's marginBottom is the gap between them — and the
+  // pair reads as one centred block. Everything else is inherited from `note`.
+  noteSecondary: {
+    marginTop: 0,
   },
 
   // ---- Loader ----

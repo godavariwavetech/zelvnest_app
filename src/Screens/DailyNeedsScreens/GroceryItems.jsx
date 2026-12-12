@@ -27,6 +27,7 @@ import { getGroceryCategoryItems, getShopListFull, getItemsList } from '../../ap
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import { isItemUnavailable, UNAVAILABLE_LABEL, buildShopStatusMap } from '../../utils/availability';
 
 const itemPlaceholder = require('../../assets/categoryImages/groceries.png');
 // Shared fallback icon for the left sidebar filter entries (no per-filter image).
@@ -101,46 +102,24 @@ const TEAL = '#0E7C9D';
 const GREEN = '#2E8B4A';
 
 // ---- Product grid ----
-const atta = require('../../assets/topRated/atta.png');
-const chana = require('../../assets/topRated/chana.png');
-const beetroot = require('../../assets/fastSelling/beatroot.png');
-const banana = require('../../assets/fastSelling/bananaa.png');
-const coconut = require('../../assets/fastSelling/coconut.png');
 
-const GROCERY_PRODUCTS = [
-  { id: 'g1', name: 'Aashirvaad Superior MP', sub: 'Shudh Chakki Atta, 5 kg', image: atta, tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34, category: 'Groceries' },
-  { id: 'g2', name: 'Kedar Fab Women Silk Bl', sub: 'Whole Wheat Atta, 10 kg', image: chana, tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 3999, off: 34, category: 'Groceries' },
-  { id: 'g3', name: 'Amul Organic Atta (Whol', sub: 'Organic Whole Wheat, 5 kg', image: atta, tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 3999, off: 34, bestseller: true, category: 'Groceries' },
-  { id: 'g4', name: 'Organic Tattva Wheat Or', sub: 'Stone Ground Atta, 5 kg', image: chana, tint: '#F8E1EC', rating: 4.2, price: 582, mrp: 3999, off: 34, category: 'Groceries' },
-  { id: 'g5', name: 'Pillsbury Gold Sharbati A', sub: 'Chakki Fresh Atta, 10 kg', image: atta, tint: '#FEF7D6', rating: 4.2, price: 582, mrp: 3999, off: 34, category: 'Groceries' },
-  { id: 'g6', name: 'Organic Tattva Wheat Or', sub: 'Multigrain Atta, 5 kg', image: chana, tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34, category: 'Groceries' },
-];
-
-const VEGETABLE_PRODUCTS = [
-  { id: 'v1', name: 'Fresh Beetroot', sub: 'Farm Fresh, 500 g', image: beetroot, tint: '#F8E1EC', rating: 4.3, price: 45, mrp: 70, off: 35, bestseller: true, category: 'Vegetables' },
-  { id: 'v2', name: 'Raw Banana', sub: 'Green Plantain, 1 kg', image: banana, tint: '#FEF7D6', rating: 4.1, price: 59, mrp: 85, off: 30, category: 'Vegetables' },
-  { id: 'v3', name: 'Tender Coconut', sub: 'Naturally Hydrating, 1 pc', image: coconut, tint: '#EAF5E6', rating: 4.5, price: 49, mrp: 65, off: 24, category: 'Vegetables' },
-  { id: 'v4', name: 'Organic Beetroot', sub: 'Pesticide Free, 1 kg', image: beetroot, tint: '#F3EAD6', rating: 4.2, price: 79, mrp: 120, off: 34, category: 'Vegetables' },
-  { id: 'v5', name: 'Ripe Banana', sub: 'Yelakki, 1 dozen', image: banana, tint: '#FBEFD2', rating: 4.4, price: 55, mrp: 75, off: 27, category: 'Vegetables' },
-  { id: 'v6', name: 'Coconut Pack', sub: 'Pack of 3, Fresh', image: coconut, tint: '#EAF5E6', rating: 4.3, price: 135, mrp: 180, off: 25, category: 'Vegetables' },
-];
-
-// Products shown per category screen, keyed by the header title.
-const PRODUCTS_BY_CATEGORY = {
-  Groceries: GROCERY_PRODUCTS,
-  Vegetables: VEGETABLE_PRODUCTS,
-};
-
-const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => (
+// Two independent reasons a product cannot be ordered, kept distinct because
+// they mean different things:
+//   isInactiveShop  -> the shop is closed          ("Shop Closed")
+//   itemUnavailable -> inactive in that shop       ("Currently unavailable")
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => {
+  const itemUnavailable = isItemUnavailable(item);
+  const blocked = isInactiveShop || itemUnavailable;
+  return (
   <TouchableOpacity 
-    style={[styles.card, isInactiveShop && styles.cardMuted]} 
+    style={[styles.card, blocked && styles.cardMuted]} 
     activeOpacity={0.9} 
     onPress={() => onOpen && onOpen(item)}
   >
     <View style={[styles.cardImage, { backgroundColor: item.tint }]}>
       <Image 
         source={item.image} 
-        style={[styles.cardImageInner, isInactiveShop && styles.cardImageMuted]} 
+        style={[styles.cardImageInner, blocked && styles.cardImageMuted]} 
         resizeMode="cover" 
       />
 
@@ -150,11 +129,15 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
         </View>
       )}
 
-      {isInactiveShop && (
+      {isInactiveShop ? (
         <View style={styles.shopClosedBadge}>
           <Text style={styles.shopClosedText}>Shop Closed</Text>
         </View>
-      )}
+      ) : itemUnavailable ? (
+        <View style={styles.shopClosedBadge}>
+          <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
+        </View>
+      ) : null}
 
       <WishlistHeart
         entry={toWishlistEntry(item, { table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' })}
@@ -173,8 +156,8 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
             <TouchableOpacity 
               style={styles.qtyBtn} 
               activeOpacity={0.7} 
-              onPress={() => !isInactiveShop && onDec && onDec(item)}
-              disabled={isInactiveShop}
+              onPress={() => !blocked && onDec && onDec(item)}
+              disabled={blocked}
             >
               <Text style={styles.qtySign}>−</Text>
             </TouchableOpacity>
@@ -182,21 +165,21 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
             <TouchableOpacity 
               style={styles.qtyBtn} 
               activeOpacity={0.7} 
-              onPress={() => !isInactiveShop && onAdd && onAdd(item)}
-              disabled={isInactiveShop}
+              onPress={() => !blocked && onAdd && onAdd(item)}
+              disabled={blocked}
             >
               <Text style={styles.qtySign}>＋</Text>
             </TouchableOpacity>
           </View>
         ) : (
           <TouchableOpacity 
-            style={[styles.addBtn, isInactiveShop && styles.addBtnMuted]} 
-            activeOpacity={isInactiveShop ? 0.5 : 0.8} 
-            onPress={() => !isInactiveShop && onAdd && onAdd(item)}
-            disabled={isInactiveShop}
+            style={[styles.addBtn, blocked && styles.addBtnMuted]} 
+            activeOpacity={blocked ? 0.5 : 0.8} 
+            onPress={() => !blocked && onAdd && onAdd(item)}
+            disabled={blocked}
           >
-            <Text style={[styles.addBtnText, isInactiveShop && styles.addBtnTextMuted]}>
-              {isInactiveShop ? 'Closed' : 'ADD'}
+            <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
+              {isInactiveShop ? 'Closed' : itemUnavailable ? 'N/A' : 'ADD'}
             </Text>
           </TouchableOpacity>
         )}
@@ -206,9 +189,13 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
     <Text style={styles.cardName} numberOfLines={1}>
       {item.name}
     </Text>
-    <Text style={styles.cardSub} numberOfLines={1}>
-      {item.sub}
-    </Text>
+    {!isInactiveShop && itemUnavailable ? (
+      <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>
+    ) : (
+      <Text style={styles.cardSub} numberOfLines={1}>
+        {item.sub}
+      </Text>
+    )}
 
     <View style={styles.priceLine}>
       <Text style={styles.price}>₹{item.price}</Text>
@@ -216,7 +203,8 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
       <Text style={styles.off}>{item.off}% off</Text>
     </View>
   </TouchableOpacity>
-);
+  );
+};
 
 // One left-sidebar entry (a shop filter_name, or the "All" chip). Mirrors the
 // DailyNeedsCategories sidebar: image on top, label below, highlighted when active.
@@ -423,10 +411,9 @@ const GroceryItems = ({
     setRefreshKey(key => key + 1);
   };
 
-  // Prefer backend items once loaded; fall back to static demo data while loading
-  // or when no subcategory id was passed.
-  const products =
-    apiItems != null ? apiItems : PRODUCTS_BY_CATEGORY[title] || GROCERY_PRODUCTS;
+  // Backend items only. null means still loading (the grid renders a spinner
+  // instead), [] means the category genuinely has no items.
+  const products = apiItems || [];
 
   // DEBUG: category product response + each item's shop open/closed status.
   // Logs once items are loaded and again when the shop status map arrives.
@@ -453,90 +440,11 @@ const GroceryItems = ({
     });
   }, [visible, apiItems, shopStatusMap, title, subCategoryId, shopIds]);
 
-  // Calculate shop status (active/closed based on time)
+  // Calculate shop status (open / closed, including operating hours).
+  // The rules live in utils/availability so the banner path (DailyNeedsCategories)
+  // reaches exactly the same verdict for the same shop.
   useEffect(() => {
-    if (shops.length === 0) {
-      setShopStatusMap({});
-      return;
-    }
-
-    const statusMap = {};
-    const now = new Date();
-    const currentTimeHours = now.getHours();
-    const currentTimeMinutes = now.getMinutes();
-    const currentTime = currentTimeHours * 60 + currentTimeMinutes;
-
-    shops.forEach(shop => {
-      // Shop is INACTIVE if shop_active_status === 1, so is_active should be false
-      const isInactive = shop.shop_active_status === 1 || shop.shop_active_status === '1';
-      let isActive = !isInactive;
-      
-      // If shop is marked as active, also check operating hours
-      if (isActive) {
-        let isWithinOperatingHours = false;
-        const timeSlots = [];
-        
-        if (shop.shop_open_time_1 && shop.shop_close_time_1) {
-          timeSlots.push({ open: shop.shop_open_time_1, close: shop.shop_close_time_1 });
-        }
-        if (shop.shop_open_time_2 && shop.shop_close_time_2) {
-          timeSlots.push({ open: shop.shop_open_time_2, close: shop.shop_close_time_2 });
-        }
-        if (shop.shop_open_time && shop.shop_close_time) {
-          timeSlots.push({ open: shop.shop_open_time, close: shop.shop_close_time });
-        }
-        
-        if (timeSlots.length > 0) {
-          timeSlots.forEach(slot => {
-            try {
-              const timeParts = String(slot.open).split(':');
-              const openHour = parseInt(timeParts[0]) || 0;
-              const openMin = parseInt(timeParts[1]) || 0;
-              const openTimeMinutes = openHour * 60 + openMin;
-              
-              const closeTimeParts = String(slot.close).split(':');
-              const closeHour = parseInt(closeTimeParts[0]) || 0;
-              const closeMin = parseInt(closeTimeParts[1]) || 0;
-              const closeTimeMinutes = closeHour * 60 + closeMin;
-              
-              let isInThisSlot = false;
-              if (closeTimeMinutes > openTimeMinutes) {
-                isInThisSlot = currentTime >= openTimeMinutes && currentTime < closeTimeMinutes;
-              } else {
-                isInThisSlot = currentTime >= openTimeMinutes || currentTime < closeTimeMinutes;
-              }
-              
-              if (isInThisSlot) {
-                isWithinOperatingHours = true;
-              }
-            } catch (e) {
-              console.log('[GroceryItems] Error parsing time slot:', e.message);
-            }
-          });
-          isActive = isWithinOperatingHours;
-        }
-      }
-      
-      statusMap[String(shop.shop_id)] = { is_active: isActive };
-      console.log('[SHOP TIMING STATUS]', {
-        shopName: shop.shop_name || shop.name,
-        shopId: shop.shop_id,
-        openingTimes: {
-          slot1: shop.shop_open_time_1,
-          slot2: shop.shop_open_time_2,
-          default: shop.shop_open_time,
-        },
-        closingTimes: {
-          slot1: shop.shop_close_time_1,
-          slot2: shop.shop_close_time_2,
-          default: shop.shop_close_time,
-        },
-        currentTime: `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`,
-        finalStatus: isActive ? 'OPEN' : 'CLOSING',
-      });
-    });
-
-    setShopStatusMap(statusMap);
+    setShopStatusMap(shops.length === 0 ? {} : buildShopStatusMap(shops));
   }, [shops]);
 
   // This category's own shop ids (the GROUP_CONCAT shop_id string from
@@ -906,6 +814,13 @@ const GroceryItems = ({
 export default GroceryItems;
 
 const styles = StyleSheet.create({
+  // Inactive in this shop (item-level), distinct from the shop being closed.
+  unavailableTag: {
+    fontSize: wp('2.9%'),
+    fontWeight: '700',
+    color: '#C2410C',
+    marginTop: 2,
+  },
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',

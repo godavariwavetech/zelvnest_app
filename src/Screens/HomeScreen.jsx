@@ -70,10 +70,14 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
     ? customer.customer_name.trim().split(/\s+/)[0]
     : '';
   const greeting = firstName ? `HI, ${firstName}` : 'Welcome';
-  const addressLine = address?.full_address
-    ? address.full_address
+  // Trimmed, so a row whose full_address came back null, '' or whitespace-only
+  // counts as "no address" and falls through to the prompt instead of rendering
+  // an empty line.
+  const savedAddress = String(address?.full_address || '').trim();
+  const addressLine = savedAddress
+    ? savedAddress
     : location
-    ? `Delivering here • within ${location.maximum_delivery_service_km} km`
+    ? 'Choose an address'
     : 'Set your delivery location';
 
   // Use persisted grocery cart from CartContext

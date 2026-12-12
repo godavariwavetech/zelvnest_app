@@ -11,7 +11,6 @@ import {
   Modal,
   TextInput,
   Linking,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -28,10 +27,16 @@ import { getShopList, getItemsList } from '../../api/catalog';
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
+import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import AnimatedSearchInput from '../../components/AnimatedSearchInput';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { setCategoryMap, getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import {
+  isItemUnavailable,
+  isVariantAvailable,
+  UNAVAILABLE_LABEL,
+} from '../../utils/availability';
 
 // "Explore Categories" source: the admin-managed master subcategory list from
 // sub_category_tbl for category_id 2 = "daily essentials" (via /getgrocerysubcategories);
@@ -43,8 +48,6 @@ const LOCATION_ID = 1;
 // Watched sections (shop_list_t, category 2). Matched by name from /getshoplist.
 const GROCERY_SHOP_NAME = 'Grocery Super Store';
 
-const everydayEssentials = require('../../assets/banners/groceryBanner1.jpeg');
-const freshBanner = require('../../assets/banners/GroceryBanner2.png');
 const homeBottomCardBg = require('../../assets/homeBottomCardBg.png');
 
 // Bundled category icons, also used as fallbacks when the API image is missing/broken.
@@ -68,15 +71,9 @@ const CATEGORY_COLORS = [
   '#F3EAD6', // Warm beige
 ];
 
-// Static fallback list for "Explore Categories" — shown while the API loads or if it fails.
-const STATIC_CATEGORIES = [
-  { id: 'c1', label: 'Groceries', fallback: CATEGORY_ICONS.groceries },
-  { id: 'c2', label: 'Vegetables', fallback: CATEGORY_ICONS.vegetables },
-  { id: 'c3', label: 'Meat', fallback: CATEGORY_ICONS.meat },
-  { id: 'c4', label: 'Water', fallback: CATEGORY_ICONS.water },
-];
-
 // Pick a bundled fallback icon for an API subcategory by matching its name.
+// This is an IMAGE fallback for a real backend category whose `sub_category_image`
+// is empty or fails to load — never a stand-in for the category itself.
 const fallbackIconFor = name => {
   const n = (name || '').toLowerCase();
   if (n.includes('water')) return CATEGORY_ICONS.water;
@@ -85,28 +82,6 @@ const fallbackIconFor = name => {
   return CATEGORY_ICONS.groceries;
 };
 
-const FAST_SELLING = [
-  { id: 'f1', name: 'Beetroot', image: require('../../assets/fastSelling/beatroot.png'), tint: '#F8E1EC', rating: 4.2, price: 99, mrp: 149, off: 34 },
-  { id: 'f2', name: 'Banana', image: require('../../assets/fastSelling/bananaa.png'), tint: '#FEF7D6', rating: 4.2, price: 99, mrp: 149, off: 34 },
-  { id: 'f3', name: 'Tender Coconut', image: require('../../assets/fastSelling/coconut.png'), tint: '#EAF5E6', rating: 4.2, price: 99, mrp: 149, off: 34 },
-];
-
-const TOP_RATED = [
-  { id: 't1', name: 'High Protein Atta', image: require('../../assets/topRated/atta.png'), tint: '#F3EAD6', rating: 4.5, price: 299, mrp: 399, off: 25 },
-  { id: 't2', name: 'Roasted Chana', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.6, price: 249, mrp: 320, off: 22 },
-  { id: 't3', name: 'Kurkure Masala', image: require('../../assets/topRated/kurkure.png'), tint: '#FDE7D6', rating: 4.3, price: 20, mrp: 25, off: 20 },
-  { id: 't4', name: 'Tender Coconut', image: require('../../assets/topRated/coconut.png'), tint: '#EAF5E6', rating: 4.4, price: 99, mrp: 149, off: 34 },
-];
-
-// Recently watched: shown as a 2-column grid below Top Rated Products.
-const RECENTLY_WATCHED = [
-  { id: 'r1', name: 'Aashirvaad Superior MP Chakki Atta', image: require('../../assets/topRated/atta.png'), tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-  { id: 'r2', name: 'Kedar Fab Women Silk Blend Kurta', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-  { id: 'r3', name: 'Amul Organic Atta (Whole Wheat)', image: require('../../assets/topRated/atta.png'), tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-  { id: 'r4', name: 'Men Regular Fit Solid Spread Collar', image: require('../../assets/topRated/kurkure.png'), tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-  { id: 'r5', name: 'Pillsbury Gold Sharbati Atta', image: require('../../assets/topRated/chana.png'), tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-  { id: 'r6', name: 'Organic Tattva Wheat Organic', image: require('../../assets/topRated/coconut.png'), tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 3999, off: 34 },
-];
 
 const SectionHeader = ({ title }) => (
   <View style={styles.sectionHeaderContainer}>
@@ -140,6 +115,9 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSourc
   const [imgError, setImgError] = useState(false);
   // Remote product image when present/valid, else the bundled grocery fallback.
   const source = item.image && !imgError ? item.image : productFallback;
+  // Inactive in this shop (every variant's active_status is '1'). The card is
+  // still rendered with its real name, image and price — only ordering stops.
+  const unavailable = isItemUnavailable(item);
   return (
   <TouchableOpacity
     style={[styles.productCard, style]}
@@ -182,19 +160,21 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSourc
             <Text style={styles.qtyValue}>{qty}</Text>
             <TouchableOpacity
               style={styles.qtyBtn}
-              activeOpacity={0.7}
+              activeOpacity={unavailable ? 1 : 0.7}
+              disabled={unavailable}
               onPress={() => onAdd && onAdd()}
             >
-              <Text style={styles.qtySign}>＋</Text>
+              <Text style={[styles.qtySign, unavailable && styles.addBtnTextDisabled]}>＋</Text>
             </TouchableOpacity>
           </View>
         ) : (
           <TouchableOpacity
-            style={styles.addBtn}
-            activeOpacity={0.8}
+            style={[styles.addBtn, unavailable && styles.addBtnDisabled]}
+            activeOpacity={unavailable ? 1 : 0.8}
+            disabled={unavailable}
             onPress={() => onAdd && onAdd()}
           >
-            <Text style={styles.addBtnText}>ADD</Text>
+            <Text style={[styles.addBtnText, unavailable && styles.addBtnTextDisabled]}>ADD</Text>
           </TouchableOpacity>
         )}
       </View>
@@ -204,6 +184,9 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSourc
     <Text style={styles.productName} numberOfLines={1}>
       {item.name}
     </Text>
+
+    {/* Inactive in this shop — shown in search results and rails alike. */}
+    {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
 
     {/* Price */}
     <View style={styles.priceBlock}>
@@ -311,12 +294,23 @@ const GroceryScreen = ({
   const [selectedVariant, setSelectedVariant] = useState(null);
   // Product whose details modal is open (Fast selling / Top Rated / Recently Watched).
   const [detailProduct, setDetailProduct] = useState(null);
-  // True until the screen's first data loads, so we can show a spinner instead of
-  // the static demo categories/products in the meantime.
+  // True until the screen's first data loads. Nothing is rendered from a static
+  // array at any point: the sections show a spinner, then either live rows, a
+  // real empty state, or an error state with Retry.
   const [loading, setLoading] = useState(true);
+  // Per-section failure flags, so a banner outage doesn't blank the categories.
+  const [subCatError, setSubCatError] = useState(false);
+  const [productsError, setProductsError] = useState(false);
+  // Bumped by Retry to re-run the whole load.
+  const [reloadKey, setReloadKey] = useState(0);
+  const retryLoad = () => setReloadKey(k => k + 1);
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setSubCatError(false);
+    setProductsError(false);
+
     const subP = getSubCategories(GROCERY_CATEGORY_ID, LOCATION_ID)
       .then(list => {
         if (!cancelled) {
@@ -325,21 +319,36 @@ const GroceryScreen = ({
           setCategoryMap(list);
         }
       })
-      .catch(e => console.log('[GROCERY] getSubCategories error:', e.message));
+      .catch(e => {
+        console.log('[GROCERY] getSubCategories error:', e.message);
+        if (!cancelled) {
+          setSubCategories([]);
+          setSubCatError(true);
+        }
+      });
     const bannerP = getBanners(LOCATION_ID)
       .then(list => {
         if (!cancelled) setBanners(list);
       })
-      .catch(e => console.log('[GROCERY] getBanners error:', e.message));
+      // Banners are decorative: on failure the carousel is simply not rendered.
+      .catch(e => {
+        console.log('[GROCERY] getBanners error:', e.message);
+        if (!cancelled) setBanners([]);
+      });
     // Load the grocery shop's products for the three product sections.
     const shopP = getShopList({ shopIds: 0, categoryId: GROCERY_CATEGORY_ID, locationId: LOCATION_ID })
       .then(shops => {
         const shop =
           shops.find(s => s.shop_name === GROCERY_SHOP_NAME) ||
           shops.find(s => s.shop_items_tb_nm);
-        if (!shop) return undefined;
+        // No grocery shop at this location is a legitimate empty result, not an
+        // error — the product sections render their empty state.
+        if (!shop) {
+          if (!cancelled) setShopItems([]);
+          return undefined;
+        }
         if (!cancelled) {
-          setShopRating(Number(shop.shop_rating) || 4.2);
+          setShopRating(Number(shop.shop_rating) || 0);
           setShopTable(shop.shop_items_tb_nm || '');
           setShopMinimumOrder(Number(shop.minimum_order) || 0);
         }
@@ -347,7 +356,13 @@ const GroceryScreen = ({
           if (!cancelled) setShopItems(items);
         });
       })
-      .catch(e => console.log('[GROCERY] shop items error:', e.message));
+      .catch(e => {
+        console.log('[GROCERY] shop items error:', e.message);
+        if (!cancelled) {
+          setShopItems([]);
+          setProductsError(true);
+        }
+      });
 
     // Once all three initial fetches settle, drop the loading spinner.
     Promise.allSettled([subP, bannerP, shopP]).then(() => {
@@ -357,18 +372,19 @@ const GroceryScreen = ({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
-  // Real products from the grocery shop, differentiated by sort per section;
-  // fall back to the static demo arrays while the API loads / if none exist.
+  // Live products from the grocery shop, sorted differently per section. When the
+  // shop returns nothing these stay empty and the sections say so.
   const mappedProducts = shopItems.map(it => toGroceryProduct(it, shopRating, shopMinimumOrder));
-  const fastSellingItems = mappedProducts.length
-    ? [...mappedProducts].sort((a, b) => b.off - a.off)
-    : FAST_SELLING;
-  const topRatedItems = mappedProducts.length
-    ? [...mappedProducts].sort((a, b) => b.price - a.price)
-    : TOP_RATED;
-  const recentlyWatchedItems = mappedProducts.length ? mappedProducts : RECENTLY_WATCHED;
+  const fastSellingItems = [...mappedProducts].sort((a, b) => b.off - a.off);
+  const topRatedItems = [...mappedProducts].sort((a, b) => b.price - a.price);
+  const recentlyWatchedItems = mappedProducts;
+  // One wording for all three product rails: a search with no hit reads
+  // differently from a shop that genuinely has no items listed.
+  const productsEmptyMessage = searchQuery.trim()
+    ? `No products match "${searchQuery.trim()}".`
+    : 'No products listed for this store yet.';
 
   // "People also Bought" for the open product: same-subcategory items first,
   // then the rest of the shop's items, excluding the product itself.
@@ -381,22 +397,19 @@ const GroceryScreen = ({
     return [...same, ...rest].slice(0, 10);
   })();
 
-  // API subcategories mapped into card items; fall back to the static list while
-  // loading or if the fetch fails. Each card also has a bundled `fallback` icon
-  // used when its remote image is empty/broken.
-  const categoryItems = subCategories.length
-    ? subCategories.map((c, index) => ({
-        id: c.sub_category_id ?? c.id,
-        label: c.sub_category_name,
-        uri: c.sub_category_image ? { uri: c.sub_category_image } : null,
-        fallback: fallbackIconFor(c.sub_category_name),
-        tint: CATEGORY_COLORS[index % CATEGORY_COLORS.length],
-        // Ids used to fetch this category's data on tap.
-        subCategoryId: c.sub_category_id,
-        categoryId: c.category_id,
-        shopIds: c.shop_id, // GROUP_CONCAT of shop ids in this subcategory
-      }))
-    : STATIC_CATEGORIES.map((c, index) => ({ ...c, uri: null, tint: CATEGORY_COLORS[index % CATEGORY_COLORS.length] }));
+  // API subcategories mapped into card items. Each card also has a bundled
+  // `fallback` icon used when its own remote image is empty/broken.
+  const categoryItems = subCategories.map((c, index) => ({
+    id: c.sub_category_id ?? c.id,
+    label: c.sub_category_name,
+    uri: c.sub_category_image ? { uri: c.sub_category_image } : null,
+    fallback: fallbackIconFor(c.sub_category_name),
+    tint: CATEGORY_COLORS[index % CATEGORY_COLORS.length],
+    // Ids used to fetch this category's data on tap.
+    subCategoryId: c.sub_category_id,
+    categoryId: c.category_id,
+    shopIds: c.shop_id, // GROUP_CONCAT of shop ids in this subcategory
+  }));
   // Tapped Explore Category -> its shops listing (CategoryShops).
   const [showCategoryShops, setShowCategoryShops] = useState(false);
   const [selectedCategoryTitle, setSelectedCategoryTitle] = useState('');
@@ -469,6 +482,9 @@ const GroceryScreen = ({
 
   // ADD tap: multi-quantity -> open picker; otherwise add the product directly.
   const handleAddProduct = p => {
+    // Guarded here as well as in CartContext.add, so the variant picker never
+    // opens on a product with nothing orderable left.
+    if (isItemUnavailable(p)) return;
     if (isMultiVariant(p)) {
       // Close the details modal first so the variant picker isn't stacked under it.
       setDetailProduct(null);
@@ -535,15 +551,16 @@ const GroceryScreen = ({
       {/* Promo banners from the backend; tapping one opens products with no
           category selected. Falls back to the bundled EVERYDAY ESSENTIALS
           banner while the API loads or if none exist for this location. */}
-      <View style={styles.bannerFloat}>
-        <BannerCarousel
-          banners={mainBanners}
-          fallback={everydayEssentials}
-          imageStyle={styles.banner}
-          onPress={() => openProducts(null)}
-          dotColor={TEAL}
-        />
-      </View>
+      {mainBanners.length > 0 && (
+        <View style={styles.bannerFloat}>
+          <BannerCarousel
+            banners={mainBanners}
+            imageStyle={styles.banner}
+            onPress={() => openProducts(null)}
+            dotColor={TEAL}
+          />
+        </View>
+      )}
 
       {/* Everyday Essentials products (demo.jpeg) */}
       <GroceryProductsScreen
@@ -596,92 +613,121 @@ const GroceryScreen = ({
       />
 
       {loading ? (
-        // Still fetching — spinner instead of the static demo categories/products.
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={TEAL} />
-        </View>
+        // Still fetching. Nothing is shown in place of the live data.
+        <LoadingState color={TEAL} style={styles.loader} />
       ) : (
         <>
-      {/* Explore Categories */}
+      {/* Explore Categories — live /getgrocerysubcategories rows only. */}
       <SectionHeader title="Explore All Stores" />
-      {Array.from({ length: Math.ceil(getFilteredCategories(categoryItems).length / 3) }).map((_, pageIndex) => (
+      {subCatError ? (
+        <ErrorState message="Could not load categories." onRetry={retryLoad} color={TEAL} />
+      ) : getFilteredCategories(categoryItems).length === 0 ? (
+        <EmptyState
+          message={
+            searchQuery.trim()
+              ? `No categories match "${searchQuery.trim()}".`
+              : 'No categories available for your location yet.'
+          }
+        />
+      ) : (
+        Array.from({ length: Math.ceil(getFilteredCategories(categoryItems).length / 3) }).map((_, pageIndex) => (
+          <ScrollView
+            key={pageIndex}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryRow}
+          >
+            {getFilteredCategories(categoryItems).slice(pageIndex * 3, (pageIndex + 1) * 3).map(item => (
+              <CategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
+            ))}
+          </ScrollView>
+        ))
+      )}
+
+      {/* Fast selling Products — live shop catalog, sorted by discount. */}
+      <SectionHeader title="Fast selling Products" />
+      {productsError ? (
+        <ErrorState message="Could not load products." onRetry={retryLoad} color={TEAL} />
+      ) : getFilteredProducts(fastSellingItems).length === 0 ? (
+        <EmptyState message={productsEmptyMessage} />
+      ) : (
         <ScrollView
-          key={pageIndex}
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRow}
+          contentContainerStyle={styles.productRow}
         >
-          {getFilteredCategories(categoryItems).slice(pageIndex * 3, (pageIndex + 1) * 3).map(item => (
-            <CategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
+          {getFilteredProducts(fastSellingItems).map(item => (
+            <ProductCard
+              key={item.id}
+              item={item}
+              qty={qtyForProduct(item)}
+              onAdd={() => handleAddProduct(item)}
+              onDec={() => handleDecProduct(item)}
+              onOpen={setDetailProduct}
+              wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+            />
           ))}
         </ScrollView>
-      ))}
+      )}
 
-      {/* Fast selling Products */}
-      <SectionHeader title="Fast selling Products" />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.productRow}
-      >
-        {getFilteredProducts(fastSellingItems).map(item => (
-          <ProductCard
-            key={item.id}
-            item={item}
-            qty={qtyForProduct(item)}
-            onAdd={() => handleAddProduct(item)}
-            onDec={() => handleDecProduct(item)}
-            onOpen={setDetailProduct}
-            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
-          />
-        ))}
-      </ScrollView>
+      {/* Offer banners (banner_type 3) below Fast selling Products. Rendered only
+          when the backend actually has offer banners for this location. */}
+      {offerBanners.length > 0 && (
+        <BannerCarousel
+          banners={offerBanners}
+          imageStyle={styles.freshBanner}
+          dotColor={TEAL}
+        />
+      )}
 
-      {/* Offer banners (banner_type 3) below Fast selling Products; falls back to
-          the bundled Fresh Groceries banner while the API loads or if none exist. */}
-      <BannerCarousel
-        banners={offerBanners}
-        fallback={freshBanner}
-        imageStyle={styles.freshBanner}
-        dotColor={TEAL}
-      />
-
-      {/* Top Rated Products */}
+      {/* Top Rated Products — live shop catalog, sorted by price. */}
       <SectionHeader title="Top Rated Products" />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.productRow}
-      >
-        {getFilteredProducts(topRatedItems).map(item => (
-          <ProductCard
-            key={item.id}
-            item={item}
-            qty={qtyForProduct(item)}
-            onAdd={() => handleAddProduct(item)}
-            onDec={() => handleDecProduct(item)}
-            onOpen={setDetailProduct}
-            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
-          />
-        ))}
-      </ScrollView>
+      {productsError ? (
+        <ErrorState message="Could not load products." onRetry={retryLoad} color={TEAL} />
+      ) : getFilteredProducts(topRatedItems).length === 0 ? (
+        <EmptyState message={productsEmptyMessage} />
+      ) : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.productRow}
+        >
+          {getFilteredProducts(topRatedItems).map(item => (
+            <ProductCard
+              key={item.id}
+              item={item}
+              qty={qtyForProduct(item)}
+              onAdd={() => handleAddProduct(item)}
+              onDec={() => handleDecProduct(item)}
+              onOpen={setDetailProduct}
+              wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+            />
+          ))}
+        </ScrollView>
+      )}
 
-      {/* Recently Watched (2-column grid) */}
+      {/* Recently Watched (2-column grid) — live shop catalog. */}
       <SectionHeader title="Recently Watched" />
-      <View style={styles.recentGrid}>
-        {getFilteredProducts(recentlyWatchedItems).map(item => (
-          <ProductCard
-            key={item.id}
-            item={item}
-            qty={qtyForProduct(item)}
-            onAdd={() => handleAddProduct(item)}
-            onDec={() => handleDecProduct(item)}
-            onOpen={setDetailProduct}
-            style={styles.recentCard}
-            wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
-          />
-        ))}
-      </View>
+      {productsError ? (
+        <ErrorState message="Could not load products." onRetry={retryLoad} color={TEAL} />
+      ) : getFilteredProducts(recentlyWatchedItems).length === 0 ? (
+        <EmptyState message={productsEmptyMessage} />
+      ) : (
+        <View style={styles.recentGrid}>
+          {getFilteredProducts(recentlyWatchedItems).map(item => (
+            <ProductCard
+              key={item.id}
+              item={item}
+              qty={qtyForProduct(item)}
+              onAdd={() => handleAddProduct(item)}
+              onDec={() => handleDecProduct(item)}
+              onOpen={setDetailProduct}
+              style={styles.recentCard}
+              wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
+            />
+          ))}
+        </View>
+      )}
         </>
       )}
 
@@ -750,18 +796,29 @@ const GroceryScreen = ({
               <ScrollView style={styles.variantList}>
                 {variantProduct.quantities.map(q => {
                   const selected = selectedVariant?.id === q.id;
+                  // A size that is inactive in this shop stays visible but
+                  // cannot be picked.
+                  const sizeAvailable = isVariantAvailable(q);
                   return (
                     <TouchableOpacity
                       key={q.id}
-                      style={[styles.variantOption, selected && styles.variantOptionSelected]}
-                      activeOpacity={0.8}
+                      style={[
+                        styles.variantOption,
+                        selected && styles.variantOptionSelected,
+                        !sizeAvailable && styles.variantOptionDisabled,
+                      ]}
+                      activeOpacity={sizeAvailable ? 0.8 : 1}
+                      disabled={!sizeAvailable}
                       onPress={() => setSelectedVariant(q)}
                     >
                       <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
                         {selected && <Text style={styles.variantRadioTick}>✓</Text>}
                       </View>
                       <View style={styles.variantInfo}>
-                        <Text style={styles.variantMeasure}>{q.measurement_type}</Text>
+                        <Text style={styles.variantMeasure}>
+                          {q.measurement_type}
+                          {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                        </Text>
                         {Number(q.discount_percentage) > 0 && (
                           <View style={styles.variantPriceRow}>
                             <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
@@ -822,6 +879,23 @@ const TEAL = '#0E7C9D';
 const GREEN = '#2E8B4A';
 
 const styles = StyleSheet.create({
+  // ---- Unavailable (inactive in this shop) ----
+  unavailableTag: {
+    fontSize: wp('2.9%'),
+    fontWeight: '700',
+    color: '#C2410C',
+    marginTop: 2,
+  },
+  addBtnDisabled: {
+    backgroundColor: '#E6E8EA',
+    borderColor: '#E6E8EA',
+  },
+  addBtnTextDisabled: {
+    color: '#9AA0A6',
+  },
+  variantOptionDisabled: {
+    opacity: 0.45,
+  },
   safeContainer: {
     flex: 1,
     backgroundColor : '#ffffffff'

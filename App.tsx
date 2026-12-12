@@ -4,7 +4,7 @@
  * @format
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { loadSession, saveSession, clearSession } from './src/utils/session';
@@ -24,6 +24,7 @@ import { WishlistProvider } from './src/context/WishlistContext';
 import { CartProvider } from './src/context/CartContext';
 import { SelectedAddressProvider } from './src/context/SelectedAddressContext';
 import useHardwareBack from './src/hooks/useHardwareBack';
+import { registerDevice, startPushListeners } from './src/services/push';
 import { LanguageProvider } from './src/context/LanguageContext';
 import { OrderNavProvider } from './src/context/OrderNavContext';
 
@@ -69,6 +70,59 @@ function App() {
     if (!hydrated) return;
     saveSession({ loggedIn, customer, location, address, locationSet, hasCompletedLocationOnboarding });
   }, [hydrated, loggedIn, customer, location, address, locationSet, hasCompletedLocationOnboarding]);
+
+  // Re-validate the restored delivery address against the backend, once per
+  // launch. The address is persisted so Home can render immediately on a cold
+  // start, but it must never outlive the server row: an address edited on
+  // another device is adopted, and a deleted one is dropped instead of being
+  // restored from AsyncStorage.
+  //
+  // A failed request deliberately changes nothing — being offline must not
+  // blank out the customer's address. Nothing is auto-selected either: if no
+  // address was persisted, Home stays empty until the customer picks one.
+  const addressRevalidated = useRef(false);
+  useEffect(() => {
+    if (!hydrated || !loggedIn || addressRevalidated.current) return;
+    const customerId = customer?.customer_id ?? customer?.id;
+    if (!customerId || address?.id == null) return;
+    addressRevalidated.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const { getAddresses } = await import('./src/api/address');
+        const rows = await getAddresses(customerId);
+        if (cancelled || !Array.isArray(rows)) return;
+        const server = rows.find((a: any) => Number(a.id) === Number(address.id));
+        if (!server) {
+          console.log('[APP] stored delivery address no longer exists — clearing');
+          setAddress(null);
+        } else if (
+          String(server.full_address ?? '') !== String(address.full_address ?? '')
+        ) {
+          console.log('[APP] stored delivery address was edited — adopting server copy');
+          setAddress(server);
+        }
+      } catch (e: any) {
+        // Keep the persisted address: a network error is not proof of deletion.
+        console.log('[APP] address re-validation skipped:', e?.message);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, loggedIn, customer, address]);
+
+  // Push: register this device against the signed-in customer and listen for
+  // messages. Keyed on the customer id so a different account re-registers, and
+  // torn down on logout. Failures are swallowed inside the service — push must
+  // never block the app.
+  const pushCustomerId = customer?.customer_id ?? customer?.id ?? null;
+  useEffect(() => {
+    if (!loggedIn || !pushCustomerId) return undefined;
+    registerDevice(pushCustomerId);
+    const stop = startPushListeners(pushCustomerId);
+    return stop;
+  }, [loggedIn, pushCustomerId]);
 
   const ActiveProfileScreen = profileScreen ? PROFILE_SCREENS[profileScreen] : null;
 
@@ -248,8 +302,12 @@ function App() {
                       setProfileScreen(key);
                     }}
                     onBack={handleProfileBack}
+                    customer={customer}
                     name={customer?.customer_name}
                     phone={customer?.customer_mobile_number}
+                    onCustomerUpdate={(updated: any) =>
+                      setCustomer((prev: any) => ({ ...prev, ...updated }))
+                    }
                   />
                 ))}
               {!ActiveProfileScreen && <BottomTabBar active={tab} onChange={changeTab} />}
@@ -273,6 +331,11 @@ function App() {
         <SafeAreaProvider>
           <LocationDetails
             customer={customer}
+            // Pass through whatever the location step already resolved so the
+            // address screen centres its map on it instead of looking it up
+            // again. Null on the "enter manually" path, where the customer
+            // never gave us a position — LocationDetails resolves one itself.
+            location={location}
             onBack={() => setManualEntry(false)}
             onSaved={({ location: loc, address: addr }: any) => {
               setLocation(loc ?? null);
@@ -340,6 +403,33 @@ function App() {
                 const homeAddr = addresses.find((addr: any) => addr.address_type === 'Home') || addresses[0];
                 setAddress(homeAddr);
                 setLocationSet(true);
+
+                // logout() clears `location`, and skipping the location gate (which
+                // is what setLocationSet(true) does) means nothing else ever sets it
+                // again — so the app would run with location === null and every
+                // screen would silently fall back to DEFAULT_LOCATION_ID. Re-resolve
+                // the serviceable location from the saved address's coordinates, the
+                // same /getuserlocation call the location screen makes with GPS.
+                try {
+                  const { getUserLocation } = await import('./src/api/location');
+                  const resolved = await getUserLocation(
+                    Number(homeAddr.customer_latitude),
+                    Number(homeAddr.customer_longitude),
+                  );
+                  if (resolved) {
+                    setLocation(resolved);
+                  } else {
+                    // Address sits outside every serviceable area. Keep the id the
+                    // address was saved against so shops/banners still scope to it.
+                    console.log('[APP] no serviceable location for the saved address');
+                    if (homeAddr.location_id) {
+                      setLocation({ id: homeAddr.location_id } as any);
+                    }
+                  }
+                } catch (e: any) {
+                  console.log('[APP] could not resolve location from address:', e?.message);
+                  if (homeAddr.location_id) setLocation({ id: homeAddr.location_id } as any);
+                }
               } else {
                 // New customer with no saved address: force the location/address
                 // onboarding gate to show. The device-wide hasCompletedLocationOnboarding

@@ -7,7 +7,6 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
-  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -19,14 +18,15 @@ import {
 import RestaurantsList from './RestaurentsList';
 import FoodShopItems from './FoodShopItems';
 import { getSubCategories } from '../../api/categories';
-import { getShopList } from '../../api/catalog';
+import { getShopListFull } from '../../api/catalog';
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
+import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import AnimatedSearchInput from '../../components/AnimatedSearchInput';
 
-const foodTreats = require('../../assets/banners/foodBanner1.jpeg');
-const bakedBanner = require('../../assets/banners/foodBanner2.png');
+// Leading icon on the "All" chip of the Explore Shops filter row.
+const filterIcon = require('../../assets/icons/Filter.png');
 
 const ORANGE = '#EC7A1C';
 const GREEN = '#2E8B4A';
@@ -43,43 +43,16 @@ const foodCatFallback = require('../../assets/foodCategoryCards/restaurantCard.p
 // Fallback image for a shop (Popular Restaurants / Explore Shops) with no/broken image.
 const shopFallback = require('../../assets/popularRestaurants/popularRes1.png');
 
-// ---- Static demo data (swap `emoji`/`tint` for real `image` sources later) ----
-const CATEGORIES = [
-  { id: 'fc1', image: require('../../assets/foodCategoryCards/restaurantCard.png') },
-  { id: 'fc2', image: require('../../assets/foodCategoryCards/sweetsCard.png') },
-  { id: 'fc3', image: require('../../assets/foodCategoryCards/bakeryCard.png') },
-];
-
-const POPULAR = [
-  { id: 'p1', name: 'Spice Garden', type: 'Supermarket', image: require('../../assets/popularRestaurants/popularRes1.png'), tint: '#FBE6CF', rating: 4.0, delivery: '10–20 mins', price: 249, mrp: 320 },
-  { id: 'p2', name: 'Reliance Fresh', type: 'Supermarket', image: require('../../assets/popularRestaurants/popularRes2.png'), tint: '#E7F0E6', rating: 4.1, delivery: '10–20 mins', price: 199, mrp: 260 },
-  { id: 'p3', name: 'Tandoori House', type: 'Restaurant', image: require('../../assets/restaurants/res1.jpg'), tint: '#F6E2DA', rating: 4.3, delivery: '15–25 mins', price: 299, mrp: 380 },
-];
-
-const SHOPS = [
-  { id: 's1', name: 'Vantalakka Biriyani', cuisine: 'Street Food, Shake, Beverages', image: require('../../assets/restaurants/res1.jpg'), tint: '#F6E2DA', rating: 4.5, ratingCount: '6k+', time: '20–30 mins', place: 'Tilak Road', distance: '3.0 km', price: 320, mrp: 400 },
-  { id: 's2', name: 'Vasundhara', cuisine: 'Andhra Pindi vantalu', image: require('../../assets/restaurants/res2.jpg'), tint: '#F3EAD6', rating: 4.5, ratingCount: '6k+', time: '20–30 mins', place: 'Tilak Road', distance: '3.0 km', price: 280, mrp: 350 },
-  { id: 's3', name: 'Vantalakka Biriyani', cuisine: 'Street Food, Shake, Beverages', image: require('../../assets/restaurants/res3.jpg'), tint: '#FBE6CF', rating: 4.4, ratingCount: '5k+', time: '25–35 mins', place: 'Tilak Road', distance: '3.2 km', price: 300, mrp: 390 },
-];
-
-const FILTERS = [
-  { label: 'Filter', icon: require('../../assets/icons/Filter.png'), dropdown: true },
-  { label: 'Veg', icon: require('../../assets/icons/veg.png') },
-  { label: 'Non-Veg', icon: require('../../assets/icons/nonVeg.png') },
-  { label: 'Best Seller', icon: require('../../assets/icons/bestSeller.png') },
-];
-
+// The "Explore Shops" chip row is populated from the filter result set that
+// /getshoplist returns alongside the shops (data[1]: filter_id, filter_name and
+// the GROUP_CONCAT of shop ids offering it). Selecting a chip narrows the shop
+// list to those shop ids — the same mechanism RestaurentsList already uses.
+const ALL_FILTER_ID = '__all__';
 const SectionHeader = ({ title }) => (
   <View style={styles.sectionHeaderContainer}>
     <Text style={styles.sectionTitle}>{title}</Text>
     <View style={styles.sectionDivider} />
   </View>
-);
-
-const CategoryCard = ({ item }) => (
-  <TouchableOpacity style={styles.catCard} activeOpacity={0.85}>
-    <Image source={item.image} style={styles.catImage} resizeMode="cover" />
-  </TouchableOpacity>
 );
 
 // A food subcategory (from /getshopsubcategorylist) rendered as a tappable
@@ -250,6 +223,15 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
   const [banners, setBanners] = useState([]);
   // Food shops (shop_list_t for category 1) -> Popular Restaurants / Explore Shops.
   const [shops, setShops] = useState([]);
+  // Real filter rows from /getshoplist data[1], used by the Explore Shops chips.
+  const [shopFilters, setShopFilters] = useState([]);
+  const [activeFilterId, setActiveFilterId] = useState(ALL_FILTER_ID);
+  // Per-section failure flags so one outage doesn't blank the whole screen.
+  const [subCatError, setSubCatError] = useState(false);
+  const [shopsError, setShopsError] = useState(false);
+  // Bumped by Retry to re-run the load.
+  const [reloadKey, setReloadKey] = useState(0);
+  const retryLoad = () => setReloadKey(k => k + 1);
   // State to track if RestaurantsList should be shown
   const [showRestaurantsList, setShowRestaurantsList] = useState(false);
   const [selectedBanner, setSelectedBanner] = useState(null);
@@ -284,23 +266,49 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setSubCatError(false);
+    setShopsError(false);
+
     const subP = getSubCategories(FOOD_CATEGORY_ID, LOCATION_ID)
       .then(list => {
         console.log('[FOOD] getSubCategories success:', list);
         if (!cancelled) setSubCategories(list);
       })
-      .catch(e => console.log('[FOOD] getSubCategories error:', e.message));
+      .catch(e => {
+        console.log('[FOOD] getSubCategories error:', e.message);
+        if (!cancelled) {
+          setSubCategories([]);
+          setSubCatError(true);
+        }
+      });
     const bannerP = getBanners(LOCATION_ID)
       .then(list => {
         if (!cancelled) setBanners(list);
       })
-      .catch(e => console.log('[FOOD] getBanners error:', e.message));
-    const shopP = getShopList({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID })
-      .then(list => {
-        console.log('[FOOD] Popular Restaurants Near You:', list);
-        if (!cancelled) setShops(list);
+      // Banners are decorative: on failure the carousel is not rendered at all.
+      .catch(e => {
+        console.log('[FOOD] getBanners error:', e.message);
+        if (!cancelled) setBanners([]);
+      });
+    // getShopListFull returns BOTH result sets: the shops and the filter list
+    // (data[1]) that drives the Explore Shops chips.
+    const shopP = getShopListFull({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID })
+      .then(({ shops: fetched, filters }) => {
+        console.log('[FOOD] shops: %d, filters: %d', fetched.length, filters.length);
+        if (!cancelled) {
+          setShops(fetched);
+          setShopFilters(filters);
+        }
       })
-      .catch(e => console.log('[FOOD] getShopList error:', e.message));
+      .catch(e => {
+        console.log('[FOOD] getShopList error:', e.message);
+        if (!cancelled) {
+          setShops([]);
+          setShopFilters([]);
+          setShopsError(true);
+        }
+      });
 
     // Once all three initial fetches settle, drop the loading spinner.
     Promise.allSettled([subP, bannerP, shopP]).then(() => {
@@ -310,7 +318,7 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadKey]);
 
   // API subcategories mapped into card items, each carrying the shop_id list
   // (GROUP_CONCAT) used to fetch its shops on tap.
@@ -333,18 +341,45 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
     categoryId: BANNER_CATEGORY.FOOD,
   });
 
-  // Real food shops from /getshoplist. "Popular Restaurants" = highest-rated
-  // first; "Explore Shops" lists them all. Both fall back to the static demo
-  // lists while the API loads / if it returns nothing.
-  const popularItems = shops.length
-    ? [...shops]
-        .sort((a, b) => (Number(b.shop_rating) || 0) - (Number(a.shop_rating) || 0))
-        .map(toRestaurantCard)
-    : POPULAR;
-  const exploreItems = shops.length ? shops.map(toShopRowCard) : SHOPS;
+  // Live food shops from /getshoplist. "Popular Restaurants" = highest-rated
+  // first; "Explore Shops" lists the ones matching the selected filter chip.
+  const popularItems = [...shops]
+    .sort((a, b) => (Number(b.shop_rating) || 0) - (Number(a.shop_rating) || 0))
+    .map(toRestaurantCard);
 
-  // Tapping a real shop opens its items (FoodShopItems). Demo rows have no
-  // `.shop`, so they do nothing.
+  // The chip row: "All" plus every filter the backend reported for this category.
+  const filterChips = [
+    { id: ALL_FILTER_ID, label: 'All', shopIds: null },
+    ...shopFilters.map(f => ({
+      id: String(f.filter_id ?? f.id),
+      label: f.filter_name,
+      shopIds: f.shopIds || [],
+    })),
+  ];
+  const activeChip =
+    filterChips.find(c => c.id === activeFilterId) || filterChips[0];
+
+  // Shops narrowed to the active filter's shop ids (no filter = all shops).
+  const exploreItems = shops
+    .filter(sh =>
+      !activeChip?.shopIds
+        ? true
+        : activeChip.shopIds.some(id => String(id) === String(sh.shop_id)),
+    )
+    .map(toShopRowCard);
+
+  // Section empty-state wording: a search or filter that matched nothing
+  // reads differently from a location that genuinely has no records.
+  const categoriesEmptyMessage = searchQuery.trim()
+    ? 'No categories match "' + searchQuery.trim() + '".'
+    : 'No food categories available for your location yet.';
+  const shopsEmptyMessage = searchQuery.trim()
+    ? 'No shops match "' + searchQuery.trim() + '".'
+    : activeChip && activeChip.id !== ALL_FILTER_ID
+    ? 'No shops listed under ' + activeChip.label + ' yet.'
+    : 'No shops available for your location yet.';
+
+  // Tapping a shop opens its items (FoodShopItems).
   const handleShopPress = shop => {
     if (shop) setSelectedFoodShop(shop);
   };
@@ -395,67 +430,72 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
         {/* Colored strip is only half the banner height; the banner (next sibling)
             is pulled up over it so it sits 50% inside the strip and 50% below. */}
         <View style={styles.bannerContainer} />
-        {/* Promo banners from the backend. Falls back to the bundled FOOD &
-            TREATS banner while the API loads or if none exist for this location. */}
-        <View style={styles.bannerFloat}>
-          <BannerCarousel
-            banners={mainBanners}
-            fallback={foodTreats}
-            imageStyle={styles.banner}
-            dotColor={ORANGE}
-            onPress={handleBannerPress}
-          />
-        </View>
+        {/* Promo banners from the backend; rendered only when it actually has
+            main banners for this location. */}
+        {mainBanners.length > 0 && (
+          <View style={styles.bannerFloat}>
+            <BannerCarousel
+              banners={mainBanners}
+              imageStyle={styles.banner}
+              dotColor={ORANGE}
+              onPress={handleBannerPress}
+            />
+          </View>
+        )}
 
         {/* ---- Everything below the banner matches demo2.jpeg ---- */}
 
         {loading ? (
-          // Still fetching — spinner instead of the static demo categories/restaurants.
-          <View style={styles.loader}>
-            <ActivityIndicator size="large" color={ORANGE} />
-          </View>
+          // Still fetching. Nothing is shown in place of the live data.
+          <LoadingState color={ORANGE} style={styles.loader} />
         ) : (
           <>
-        {/* Explore Categories — real food subcategories from the backend; tapping
-            one opens the shops that serve it. Falls back to the static promo
-            cards while the API loads or if it returns nothing. */}
+        {/* Explore Categories — live food subcategories from the backend; tapping
+            one opens the shops that serve it. */}
         <SectionHeader title="Explore All Stores" />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.categoryRow}
-        >
-          {getFilteredCategories(categoryItems.length
-            ? categoryItems
-            : CATEGORIES.map(item => ({ ...item, label: item.id }))).map(item => (
-            categoryItems.length ? (
+        {subCatError ? (
+          <ErrorState message="Could not load categories." onRetry={retryLoad} color={ORANGE} />
+        ) : getFilteredCategories(categoryItems).length === 0 ? (
+          <EmptyState message={categoriesEmptyMessage} />
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.categoryRow}
+          >
+            {getFilteredCategories(categoryItems).map(item => (
               <SubCategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
-            ) : (
-              <CategoryCard key={item.id} item={item} />
-            )
-          ))}
-        </ScrollView>
+            ))}
+          </ScrollView>
+        )}
 
-        {/* Popular Restaurants Near You */}
+        {/* Popular Restaurants Near You — live shops, highest rated first. */}
         <SectionHeader title="Popular Restaurants Near You" />
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.restRow}
-        >
-          {getFilteredShops(popularItems).map(item => (
-            <RestaurantCard key={item.id} item={item} onPress={handleShopPress} />
-          ))}
-        </ScrollView>
+        {shopsError ? (
+          <ErrorState message="Could not load restaurants." onRetry={retryLoad} color={ORANGE} />
+        ) : getFilteredShops(popularItems).length === 0 ? (
+          <EmptyState message={shopsEmptyMessage} />
+        ) : (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.restRow}
+          >
+            {getFilteredShops(popularItems).map(item => (
+              <RestaurantCard key={item.id} item={item} onPress={handleShopPress} />
+            ))}
+          </ScrollView>
+        )}
 
-        {/* Offer banners (banner_type 3) below Popular Restaurants; falls back to the
-            bundled Freshly Baked Delights banner while the API loads or if none exist. */}
-        <BannerCarousel
-          banners={offerBanners}
-          fallback={bakedBanner}
-          imageStyle={styles.freshBanner}
-          dotColor={ORANGE}
-        />
+        {/* Offer banners (banner_type 3) below Popular Restaurants, when the
+            backend has any for this location. */}
+        {offerBanners.length > 0 && (
+          <BannerCarousel
+            banners={offerBanners}
+            imageStyle={styles.freshBanner}
+            dotColor={ORANGE}
+          />
+        )}
 
         {/* Explore Shops */}
         <SectionHeader title="Explore Shops" />
@@ -464,22 +504,37 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.filterRow}
         >
-          {FILTERS.map(f => (
-            <TouchableOpacity key={f.label} style={styles.filterChip} activeOpacity={0.8}>
-              <Image source={f.icon} style={styles.filterIcon} resizeMode="contain" />
-              <Text style={styles.filterText}>
-                {f.label}
-                {f.dropdown ? ' ▾' : ''}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          {filterChips.map(f => {
+            const active = f.id === activeChip?.id;
+            return (
+              <TouchableOpacity
+                key={f.id}
+                style={[styles.filterChip, active && styles.filterChipActive]}
+                activeOpacity={0.8}
+                onPress={() => setActiveFilterId(f.id)}
+              >
+                {f.id === ALL_FILTER_ID && (
+                  <Image source={filterIcon} style={styles.filterIcon} resizeMode="contain" />
+                )}
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </ScrollView>
 
-        <View style={styles.shopList}>
-          {getFilteredShops(exploreItems).map(item => (
-            <ShopRow key={item.id} item={item} onPress={handleShopPress} />
-          ))}
-        </View>
+        {shopsError ? (
+          <ErrorState message="Could not load shops." onRetry={retryLoad} color={ORANGE} />
+        ) : getFilteredShops(exploreItems).length === 0 ? (
+          <EmptyState message={shopsEmptyMessage} />
+        ) : (
+          <View style={styles.shopList}>
+            {getFilteredShops(exploreItems).map(item => (
+              <ShopRow key={item.id} item={item} onPress={handleShopPress} />
+            ))}
+          </View>
+        )}
           </>
         )}
         </View>
@@ -785,6 +840,14 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     marginRight: 10,
     backgroundColor: '#FFFFFF',
+  },
+  filterChipActive: {
+    borderColor: ORANGE,
+    backgroundColor: '#FDF0E4',
+  },
+  filterTextActive: {
+    color: ORANGE,
+    fontWeight: '700',
   },
   filterIcon: {
     width: wp('4%'),

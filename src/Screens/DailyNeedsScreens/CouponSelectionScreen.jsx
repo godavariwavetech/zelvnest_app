@@ -33,6 +33,7 @@ const CouponSelectionScreen = ({
   categoryId,
   subtotal,
   entries = [], // Array of cart entries to get all shop IDs
+  shopSubtotals = {}, // shopId -> subtotal, computed by the cart (authoritative)
 }) => {
   const insets = useSafeAreaInsets();
   const [couponsByShop, setCouponsByShop] = useState({}); // shopId -> { shop_name, coupons }
@@ -101,48 +102,75 @@ const CouponSelectionScreen = ({
     }
   };
 
-  // Calculate subtotal for a specific shop
+  // Subtotal for one shop. The cart owns the real pricing rules (selected
+  // variant, not just quantities[0]), so it passes its own per-shop totals in
+  // `shopSubtotals`; without them the two screens could disagree and a coupon
+  // would look eligible here and be rejected on the cart. The local reduce is
+  // only a fallback for callers that do not supply the map.
   const getSubtotalForShop = (sid) => {
+    const fromCart = shopSubtotals?.[String(sid)];
+    if (fromCart != null) return Number(fromCart) || 0;
     return entries
-      .filter(e => Number(e.item?.shop_id) === sid)
+      .filter(e => Number(e.item?.shop_id) === Number(sid))
       .reduce((sum, e) => {
-        // Calculate unit price (handle variants)
         const variant = e.item?.quantities?.[0];
         const price = variant?.selling_price || e.item?.price || 0;
         return sum + Number(price) * e.qty;
       }, 0);
   };
 
+  // Eligible subtotal RANGE for a coupon, per coupon_code_t:
+  //   coupon_upto_price      = minimum eligible shop subtotal
+  //   coupon_max_price_limit = maximum eligible shop subtotal (0 = no ceiling)
+  // Both bounds are inclusive. Checked against the subtotal of the shop the
+  // coupon is being applied to — never the whole cart.
+  const couponRange = coupon => ({
+    min: Number(coupon?.coupon_upto_price) || 0,
+    max: Number(coupon?.coupon_max_price_limit) || 0,
+  });
+
+  // A shop-specific coupon only applies to its own shop; shop_id 0 is the
+  // global convention and applies to whichever shop it is used on.
+  const couponMatchesShop = (coupon, shopId) => {
+    const couponShop = Number(coupon?.shop_id) || 0;
+    return couponShop === 0 || couponShop === Number(shopId);
+  };
+
   // Check if coupon conditions are met for a shop
   const isCouponActive = (coupon, shopId) => {
+    if (!couponMatchesShop(coupon, shopId)) return false;
     const shopSubtotal = getSubtotalForShop(shopId);
-    
-    // Check minimum order value if it exists
-    const minRequired = Number(coupon.coupon_upto_price) || 0;
-    if (minRequired > 0 && shopSubtotal < minRequired) {
-      return false;
-    }
-
+    const { min, max } = couponRange(coupon);
+    if (shopSubtotal <= 0) return false;
+    if (min > 0 && shopSubtotal < min) return false;
+    if (max > 0 && shopSubtotal > max) return false;
     return true;
   };
 
   // Get remaining amount needed to reach coupon minimum
   const getRemainingAmount = (coupon, shopId) => {
     const shopSubtotal = getSubtotalForShop(shopId);
-    const minRequired = Number(coupon.coupon_upto_price) || 0;
-    
-    if (minRequired > 0 && shopSubtotal < minRequired) {
-      return minRequired - shopSubtotal;
-    }
+    const { min } = couponRange(coupon);
+    if (min > 0 && shopSubtotal < min) return min - shopSubtotal;
+    return 0;
+  };
 
+  // How far this shop's subtotal is ABOVE the coupon's maximum, if at all —
+  // so the card can say why it is unavailable instead of just greying out.
+  const getExcessAmount = (coupon, shopId) => {
+    const shopSubtotal = getSubtotalForShop(shopId);
+    const { max } = couponRange(coupon);
+    if (max > 0 && shopSubtotal > max) return shopSubtotal - max;
     return 0;
   };
 
   const handleSelectCoupon = (coupon, shopId) => {
     if (isCouponActive(coupon, shopId)) {
-      console.log('[COUPON SCREEN] Selected coupon:', coupon);
+      console.log('[COUPON SCREEN] Selected coupon:', coupon, 'for shop', shopId);
       setSelectedCoupon(coupon);
-      onSelectCoupon && onSelectCoupon(coupon);
+      // The shop id travels with the coupon: the cart needs it to discount only
+      // that shop's products, and the backend needs it to re-validate.
+      onSelectCoupon && onSelectCoupon(coupon, shopId);
       onClose && onClose();
     }
   };
@@ -193,6 +221,8 @@ const CouponSelectionScreen = ({
                 return shopData.coupons.map((coupon, idx) => {
                   const isActive = isCouponActive(coupon, shopData.shop_id);
                   const remainingAmount = getRemainingAmount(coupon, shopData.shop_id);
+                  const excessAmount = getExcessAmount(coupon, shopData.shop_id);
+                  const { min: rangeMin, max: rangeMax } = couponRange(coupon);
 
                   return (
                     <View
@@ -214,10 +244,16 @@ const CouponSelectionScreen = ({
                             <Text style={[styles.couponDesc, !isActive && styles.couponDescMuted]}>
                               {coupon.coupon_description}
                             </Text>
-                            {/* Show remaining amount if coupon is not active */}
+                            {/* Why it is unavailable: below the minimum, or past
+                                the maximum eligible subtotal for this shop. */}
                             {!isActive && remainingAmount > 0 && (
                               <Text style={styles.couponConditionText}>
-                                Add ₹{remainingAmount.toFixed(0)} more to this order
+                                Add ₹{remainingAmount.toFixed(0)} more from this shop
+                              </Text>
+                            )}
+                            {!isActive && excessAmount > 0 && (
+                              <Text style={styles.couponConditionText}>
+                                Valid only up to ₹{rangeMax.toFixed(0)} from this shop
                               </Text>
                             )}
                           </View>
@@ -245,7 +281,9 @@ const CouponSelectionScreen = ({
                           styles.couponLimit,
                           !isActive && styles.couponLimitMuted
                         ]}>
-                          Up to ₹{Number(coupon.coupon_upto_price || 0)}
+                          {rangeMax > 0
+                            ? `On ₹${rangeMin.toFixed(0)} – ₹${rangeMax.toFixed(0)}`
+                            : `On orders above ₹${rangeMin.toFixed(0)}`}
                         </Text>
                         
                         <TouchableOpacity

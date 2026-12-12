@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cartKeyOf } from '../utils/groceryCart';
+import { isVariantAvailable, isItemAvailable } from '../utils/availability';
 
 const CartContext = createContext(null);
 
@@ -97,7 +98,19 @@ export const CartProvider = ({ customer, children }) => {
       // price, size) is merged into the stored item while the product's backend
       // identifiers (item_id, shop_id, category_id, ...) are preserved for the
       // order payload. Variant lines are kept separate so sizes don't collapse.
+      // Returns false without changing anything when the product (or the chosen
+      // variant) is inactive in its shop. The screens already disable their ADD
+      // buttons, but this is the choke point all of them go through, so an
+      // unavailable item cannot reach the cart by any route — including the
+      // cart's own "Add More" rail and the variant pickers.
       add: (item, variant) => {
+        if (variant ? !isVariantAvailable(variant) : !isItemAvailable(item)) {
+          console.log(
+            '[CART] blocked add of unavailable item:',
+            item?.item_name || item?.name,
+          );
+          return false;
+        }
         const cartKey = cartKeyOf(item, variant);
         const storedItem = variant
           ? {
@@ -123,6 +136,7 @@ export const CartProvider = ({ customer, children }) => {
             },
           };
         });
+        return true;
       },
       increment: id =>
         setGroceryCart(prev => {

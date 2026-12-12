@@ -26,6 +26,7 @@ import { getItemsList, getShopListFull } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import { isItemUnavailable, UNAVAILABLE_LABEL, buildShopStatusMap } from '../../utils/availability';
 
 const heartIcon = require('../../assets/icons/heart.png');
 const filterIcon = require('../../assets/icons/Filter.png');
@@ -123,16 +124,19 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
   const wishlistSource = { table_name: ITEMS_TABLE, shop_id: item.shop_id ?? '0' };
   const [imgError, setImgError] = useState(false);
   const source = item.image && !imgError ? item.image : itemPlaceholder;
+  // Inactive in its shop. Kept distinct from isInactiveShop (shop closed).
+  const itemUnavailable = isItemUnavailable(item);
+  const blocked = isInactiveShop || itemUnavailable;
   return (
     <TouchableOpacity 
-      style={[styles.card, isInactiveShop && styles.cardMuted]} 
+      style={[styles.card, blocked && styles.cardMuted]} 
       activeOpacity={0.85} 
       onPress={() => onOpen && onOpen(item)}
     >
       <View style={[styles.cardImage, { backgroundColor: item.tint }]}>
         <Image
           source={source}
-          style={[styles.cardImageInner, isInactiveShop && styles.cardImageMuted]}
+          style={[styles.cardImageInner, blocked && styles.cardImageMuted]}
           resizeMode="cover"
           onError={() => setImgError(true)}
         />
@@ -140,6 +144,12 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
         {item.bestseller && (
           <View style={styles.bestBadge}>
             <Text style={styles.bestText}>Bestseller</Text>
+          </View>
+        )}
+
+        {!isInactiveShop && itemUnavailable && (
+          <View style={styles.shopClosedBadge}>
+            <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
           </View>
         )}
 
@@ -166,8 +176,8 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
               <TouchableOpacity 
                 style={styles.qtyBtn} 
                 activeOpacity={0.7} 
-                onPress={() => !isInactiveShop && onDec && onDec()}
-                disabled={isInactiveShop}
+                onPress={() => !blocked && onDec && onDec()}
+                disabled={blocked}
               >
                 <Text style={styles.qtySign}>−</Text>
               </TouchableOpacity>
@@ -175,21 +185,21 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
               <TouchableOpacity 
                 style={styles.qtyBtn} 
                 activeOpacity={0.7} 
-                onPress={() => !isInactiveShop && onAdd && onAdd()}
-                disabled={isInactiveShop}
+                onPress={() => !blocked && onAdd && onAdd()}
+                disabled={blocked}
               >
                 <Text style={styles.qtySign}>＋</Text>
               </TouchableOpacity>
             </View>
           ) : (
             <TouchableOpacity 
-              style={[styles.addBtn, isInactiveShop && styles.addBtnMuted]} 
-              activeOpacity={isInactiveShop ? 0.5 : 0.8} 
-              onPress={() => !isInactiveShop && onAdd && onAdd()}
-              disabled={isInactiveShop}
+              style={[styles.addBtn, blocked && styles.addBtnMuted]} 
+              activeOpacity={blocked ? 0.5 : 0.8} 
+              onPress={() => !blocked && onAdd && onAdd()}
+              disabled={blocked}
             >
-              <Text style={[styles.addBtnText, isInactiveShop && styles.addBtnTextMuted]}>
-                {isInactiveShop ? 'Closed' : 'ADD'}
+              <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
+                {isInactiveShop ? 'Closed' : itemUnavailable ? 'N/A' : 'ADD'}
               </Text>
             </TouchableOpacity>
           )}
@@ -284,39 +294,12 @@ const GroceryProductsScreen = ({
           getShopListFull({ shopIds: shopIdsList, categoryId: GROCERY_CATEGORY_ID, locationId: LOCATION_ID })
             .then(({ shops }) => {
               if (cancelled) return;
-              const statusMap = {};
-              const now = new Date();
-              const currentTimeHours = now.getHours();
-              const currentTimeMinutes = now.getMinutes();
-              const currentTime = currentTimeHours * 60 + currentTimeMinutes; // Convert to minutes for comparison
-              
-              console.log('[DailyNeeds] Current time:', `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')}`, `(${currentTime} minutes)`);
-              
-              shops.forEach(shop => {
-                console.log('[DailyNeeds] ========== Shop:', shop.shop_name, '==========');
-                console.log('  shop_id:', shop.shop_id);
-                console.log('  shop_active_status:', shop.shop_active_status);
-                console.log('  shop_open_time_1:', shop.shop_open_time_1, 'shop_close_time_1:', shop.shop_close_time_1);
-                console.log('  shop_open_time_2:', shop.shop_open_time_2, 'shop_close_time_2:', shop.shop_close_time_2);
-                console.log('  shop_open_time:', shop.shop_open_time, 'shop_close_time:', shop.shop_close_time);
-                
-                // Shop is INACTIVE if shop_active_status === 1, so is_active should be false
-                const isInactive = shop.shop_active_status === 1 || shop.shop_active_status === '1';
-                const isActive = !isInactive;
-                console.log('  After active_status check - isActive:', isActive);
-                
-                // Banner products use only shop_active_status (operating hours are
-                // not checked here), so items match the category screens.
-
-                statusMap[String(shop.shop_id)] = {
-                  is_active: isActive,
-                  shop_name: shop.shop_name,
-                };
-                console.log('  FINAL: is_active =', isActive);
-              });
-              setShopStatusMap(statusMap);
-              console.log('[DailyNeeds] ========== Final shop status map ==========');
-              console.log(statusMap);
+              // Same rules as the category screens: shop_active_status AND the
+              // shop's operating hours. Previously this checked only
+              // shop_active_status, so a shop outside its opening hours read as
+              // open here and Closed on the category screen — the same product
+              // appeared available or unavailable depending on how you got to it.
+              setShopStatusMap(buildShopStatusMap(shops));
             })
             .catch(e => console.log('[DailyNeeds] getShopListFull error:', e.message))
             .finally(() => finishRefresh());
@@ -604,6 +587,13 @@ const GroceryProductsScreen = ({
 export default GroceryProductsScreen;
 
 const styles = StyleSheet.create({
+  // Inactive in this shop (item-level active_status '1').
+  unavailableTag: {
+    fontSize: wp('2.9%'),
+    fontWeight: '700',
+    color: '#C2410C',
+    marginTop: 2,
+  },
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',

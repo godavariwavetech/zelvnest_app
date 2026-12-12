@@ -9,8 +9,10 @@ import { BASE_URL, ENDPOINTS, resolveBannerImageUrl } from './config';
 //     WHERE o.customer_id = ? AND o.order_status != 7 ORDER BY o.id DESC
 //   -> { status: 200, data: [ { order_id, id, order_date, item_count, grand_total,
 //        order_status, payment_type, shop_name, shop_image, delivery_address, ... } ] }
-export async function getOrderList(customerId) {
-  const payload = { customer_id: customerId, order_id: 0 };
+export async function getOrderList(customerId, orderId = 0) {
+  // The model narrows on `AND o.id = ?` for any non-zero order_id, and compares
+  // with !== 0, so this must be a number or every call would be narrowed.
+  const payload = { customer_id: customerId, order_id: Number(orderId) || 0 };
   console.log('[ORDERS] getOrderList -> request', payload);
   const res = await fetch(`${BASE_URL}${ENDPOINTS.getOrderList}`, {
     method: 'POST',
@@ -19,8 +21,25 @@ export async function getOrderList(customerId) {
   });
   const data = await res.json();
   console.log('[ORDERS] getOrderList -> response', data);
-
   return Array.isArray(data?.data) ? data.data : [];
+}
+
+/**
+ * One order row, refetched live.
+ *
+ * Reuses /getorderlist rather than adding an endpoint: getorderlistMdl already
+ * narrows to a single row when order_id is non-zero. The Order Details screen
+ * calls this to pick up status changes, delivery partner assignment and the
+ * milestone timestamps without reloading the customer's whole order list.
+ *
+ * Returns null when the order is not in the response, which includes the one
+ * case the query deliberately hides (order_status 7, waiting for payment).
+ */
+export async function getOrderById(customerId, orderId) {
+  if (!customerId || !orderId) return null;
+  const rows = await getOrderList(customerId, orderId);
+  const match = rows.find(r => Number(r.id) === Number(orderId));
+  return match || null;
 }
 
 // POST /orderplaced
@@ -81,4 +100,75 @@ export async function getOrderDetails(orderId) {
   const list = Array.isArray(data?.data) ? data.data : [];
   // item_image may be an external CDN URL or a server-local upload URL.
   return list.map(it => ({ ...it, item_image: resolveBannerImageUrl(it.item_image) }));
+}
+
+// POST /cancleorder
+//   body: { order_id, customer_id, order_cancel_msg }
+//     order_id — the NUMERIC order_lst_t.id (the `id` field on a getOrderList
+//                row), same as getOrderDetails.
+//
+//   Source (public_mainCtrl.cancleorderCtrl): it first runs checkorderstatusMdl
+//   (`WHERE order_status = '0' AND id = ?`), so the cancel only goes through
+//   while the order is still at "placed". Once the vendor accepts it (status 1)
+//   the row stops matching and the backend answers status 300 instead — that is
+//   the "vendor already accepted" case, not a failure.
+//
+//   -> { status: 200, data: <mysql update result> }   cancelled
+//      { status: 300, data: [] }                      no longer cancellable
+//
+// Resolves to { cancelled: true } or { cancelled: false, reason: 'accepted' }
+// so callers can tell the two apart without inspecting status codes.
+export async function cancelOrder({ orderId, customerId, reason = '' }) {
+  const payload = {
+    order_id: orderId,
+    customer_id: customerId,
+    order_cancel_msg: reason,
+  };
+  console.log('[ORDERS] cancelOrder -> request', payload);
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.cancelOrder}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  console.log('[ORDERS] cancelOrder -> response', data);
+
+  if (data?.status === 200) return { cancelled: true };
+  // 300 = checkorderstatusMdl found no row at status 0 any more.
+  if (data?.status === 300) return { cancelled: false, reason: 'accepted' };
+  throw new Error(data?.message || 'Order could not be cancelled');
+}
+
+// POST /postorderrating
+//   body: { order_id, shop_id, rating, comment }
+//     order_id — the NUMERIC order_lst_t.id, as for getOrderDetails.
+//
+//   Source (public_mainCtrl.postorderrating): writes
+//   order_lst_t.order_rating_status + rating_comment, then calls
+//   updateshoprating, which folds the score into shop_list_t.shop_rating —
+//   that second step is why shop_id has to be sent.
+//
+//   -> { status: 200, data: <mysql update result> }
+//
+// Note the controller only answers when the first update returns a result, so a
+// non-200 is reported as a failure and the caller keeps the form open.
+export async function submitOrderRating({ orderId, shopId, rating, comment = '' }) {
+  const payload = {
+    order_id: orderId,
+    shop_id: shopId,
+    rating: Number(rating),
+    comment: String(comment || ''),
+  };
+  console.log('[ORDERS] submitOrderRating -> request', payload);
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.postOrderRating}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  console.log('[ORDERS] submitOrderRating -> response', data);
+  if (data?.status !== 200) {
+    throw new Error(data?.message || 'Rating could not be saved');
+  }
+  return true;
 }

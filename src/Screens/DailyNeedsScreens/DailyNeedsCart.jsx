@@ -26,8 +26,15 @@ import { getAddresses } from '../../api/address';
 import { getSubCategories } from '../../api/categories';
 import { USER_LAT, USER_LNG, DEFAULT_LOCATION_ID } from '../../api/config';
 import HeartButton from '../../components/HeartButton';
+import DeliveryInstructionsCard from '../../components/DeliveryInstructionsCard';
+import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import Address from '../ProfileScreens/Address';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import {
+  isItemUnavailable,
+  isVariantAvailable,
+  UNAVAILABLE_LABEL,
+} from '../../utils/availability';
 import { useGroceryCart } from '../../context/CartContext';
 import { useOrderNav } from '../../context/OrderNavContext';
 import { useSelectedAddress } from '../../context/SelectedAddressContext';
@@ -58,8 +65,6 @@ const CATEGORY_ICONS = {
   Snacks: groceriesIcon,
 };
 
-const atta = require('../../assets/topRated/atta.png');
-const chana = require('../../assets/topRated/chana.png');
 // Fallback image for an Add More card whose remote image is empty or broken.
 const addMoreFallback = require('../../assets/categoryImages/groceries.png');
 
@@ -90,13 +95,6 @@ const SUB_CATEGORY_COLORS = [
 //   '#ECEFF1', // Light blue-gray
 // ];
 
-// Suggested "Add More" products — tapping ADD drops them into the live cart.
-// Shown while the shop catalog loads / if it returns nothing.
-const ADD_MORE = [
-  { id: 'a1', name: 'Kedar Fab Women', sub: 'Tripal Fab Women Silk', image: atta, tint: '#F3EAD6', rating: 4.2, price: 582, mrp: 1245, off: 34 },
-  { id: 'a2', name: 'Aashirvaad Superi', sub: 'Tripal Fab Women Silk', image: chana, tint: '#FBEFD2', rating: 4.2, price: 582, mrp: 1245, off: 34 },
-  { id: 'a3', name: 'Kedar Fab Wom', sub: 'Tripal Fab Women Silk', image: atta, tint: '#EAF5E6', rating: 4.2, price: 582, mrp: 1245, off: 34 },
-];
 
 // Map a grouped /getitemslist row into the Add More card shape, priced from its
 // first quantity variant (full `quantities` kept so ADD can key by variant).
@@ -183,7 +181,6 @@ const CartItemRow = ({
   onRemove,
 }) => {
   const [imgError, setImgError] = useState(false);
-  const size = item.size || item.sub;
   const offer = item.offer || (item.off ? 'Offer applied' : null);
   const delivery = item.delivery || 'Delivery in 2 days';
   const hasVariants = variants.length > 1;
@@ -219,13 +216,6 @@ const CartItemRow = ({
         <Text style={styles.itemName} numberOfLines={2}>
           {displayName}
         </Text>
-        {!!size && (
-          <View style={styles.sizeRow}>
-            <Text style={styles.sizeText}>{size}</Text>
-            <Image source={chevronDown} style={styles.sizeChevron} resizeMode="contain" />
-          </View>
-        )}
-
         {/* Size selector: a dropdown of the item's real variants when it has more
             than one; otherwise just the single size as plain text (no chevron). */}
         {hasVariants ? (
@@ -277,7 +267,11 @@ const CartItemRow = ({
           <Text style={styles.itemPrice}>{money(unitPrice)}</Text>
           {unitMrp > unitPrice && <Text style={styles.itemMrp}>{money(unitMrp)}</Text>}
         </View>
-        <Text style={styles.itemDelivery}>{delivery}</Text>
+        {isItemUnavailable(item) ? (
+          <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>
+        ) : (
+          <Text style={styles.itemDelivery}>{delivery}</Text>
+        )}
       </View>
 
       <View style={styles.itemRight}>
@@ -314,6 +308,9 @@ const RowLink = ({ icon, emoji, title, subtitle, onPress }) => (
 const AddMoreCard = ({ item, qty = 0, onAdd, onDec, onPress }) => {
   const [imgError, setImgError] = useState(false);
   const source = item.image && !imgError ? item.image : addMoreFallback;
+  // Inactive in this shop: the card still shows the real product, but it is
+  // labelled and cannot be added.
+  const unavailable = isItemUnavailable(item);
   return (
   <TouchableOpacity 
     style={styles.addCard}
@@ -349,28 +346,31 @@ const AddMoreCard = ({ item, qty = 0, onAdd, onDec, onPress }) => {
           <Text style={styles.addStepQty}>{qty}</Text>
           <TouchableOpacity
             style={styles.addStepBtn}
-            activeOpacity={0.7}
+            activeOpacity={unavailable ? 1 : 0.7}
+            disabled={unavailable}
             onPress={(e) => {
               e.stopPropagation();
               onAdd && onAdd(item);
             }}
           >
-            <Text style={styles.addStepSign}>+</Text>
+            <Text style={[styles.addStepSign, unavailable && styles.addBtnTextDisabled]}>+</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <TouchableOpacity
-          style={styles.addBtn}
-          activeOpacity={0.8}
+          style={[styles.addBtn, unavailable && styles.addBtnDisabled]}
+          activeOpacity={unavailable ? 1 : 0.8}
+          disabled={unavailable}
           onPress={(e) => {
             e.stopPropagation();
             onAdd && onAdd(item);
           }}
         >
-          <Text style={styles.addBtnText}>ADD</Text>
+          <Text style={[styles.addBtnText, unavailable && styles.addBtnTextDisabled]}>ADD</Text>
         </TouchableOpacity>
       )}
     </View>
+    {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
     <Text style={styles.addName} numberOfLines={1}>{item.name || item.item_name || ''}</Text>
     <Text style={styles.addSub} numberOfLines={1}>{item.sub || item.item_description || ''}</Text>
     <View style={styles.addPriceLine}>
@@ -543,6 +543,9 @@ const DailyNeedsCart = ({
   // Full Address screen (pick an existing address or add a new one), opened from
   // the "Change" link in Delivery Details.
   const [addressScreenOpen, setAddressScreenOpen] = useState(false);
+  // Free-text note for the delivery partner, sent as
+  // order_lst_t.delivery_instructions and shown back on the order details page.
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
 
   // Collapses/expands each category's item list (keyed by category name).
   // Start with all collapsed (empty dict means we'll fill it as we render)
@@ -597,19 +600,30 @@ const DailyNeedsCart = ({
 
   // "Add More" products: this grocery shop's catalog (shop_id 79). Falls back to
   // the static suggestions while loading / if the fetch returns nothing.
-  const [addMoreItems, setAddMoreItems] = useState([]);
+  // null = still loading, [] = the shop returned nothing, array = live rows.
+  const [addMoreItems, setAddMoreItems] = useState(null);
+  const [addMoreError, setAddMoreError] = useState(false);
+  const [addMoreKey, setAddMoreKey] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    setAddMoreError(false);
+    setAddMoreItems(null);
     getItemsList(ADD_MORE_ITEMS_TABLE, ADD_MORE_SHOP_ID)
       .then(list => {
         if (!cancelled) setAddMoreItems(list.map(toAddMoreCard));
       })
-      .catch(e => console.log('[CART] add-more items error:', e.message));
+      .catch(e => {
+        console.log('[CART] add-more items error:', e.message);
+        if (!cancelled) {
+          setAddMoreItems([]);
+          setAddMoreError(true);
+        }
+      });
     return () => {
       cancelled = true;
     };
-  }, []);
-  const addMoreList = addMoreItems.length ? addMoreItems : ADD_MORE;
+  }, [addMoreKey]);
+  const addMoreList = addMoreItems || [];
 
   // Saved delivery addresses for the signed-in customer. Refetched each time the
   // cart opens (and after adding one) so a new address shows up. Keeps the
@@ -660,9 +674,18 @@ const DailyNeedsCart = ({
   // Product details modal for viewing full product info from Add More
   const [detailProduct, setDetailProduct] = useState(null);
 
-  // Coupon management
+  // Coupon management. One coupon per order (order_lst_t stores a single
+  // coupon_id / coupon_amount), scoped to the ONE shop it was chosen for:
+  // selectedCouponShopId says whose products it may discount. Selecting
+  // another coupon replaces both.
   const [selectedCoupon, setSelectedCoupon] = useState(null);
+  const [selectedCouponShopId, setSelectedCouponShopId] = useState(null);
   const [couponModalOpen, setCouponModalOpen] = useState(false);
+
+  const clearCoupon = useCallback(() => {
+    setSelectedCoupon(null);
+    setSelectedCouponShopId(null);
+  }, []);
 
   // Debug coupon state changes
   useEffect(() => {
@@ -682,6 +705,9 @@ const DailyNeedsCart = ({
 
   // ADD tap: multi-quantity -> open the variant picker; otherwise add directly.
   const handleAddMore = p => {
+    // Guarded here as well as in CartContext.add so the picker never opens on a
+    // product that has nothing orderable left.
+    if (isItemUnavailable(p)) return;
     if (isMultiVariant(p)) {
       setPickerProduct(p);
       setPickerVariant(null);
@@ -763,15 +789,60 @@ const DailyNeedsCart = ({
   const savings = grossMrp - subtotal;
   const hasItems = entries.length > 0;
 
-  // Coupon applies to the whole cart total, capped at coupon_upto_price.
-  const calculateCouponDiscount = () => {
-    if (!selectedCoupon) return 0;
-    const discountPercent = Number(selectedCoupon.coupon_percentage) || 0;
-    const maxDiscount = Number(selectedCoupon.coupon_upto_price) || 0;
-    const calculatedDiscount = (subtotal * discountPercent) / 100;
-    return Math.min(calculatedDiscount, maxDiscount);
-  };
-  const couponDiscount = calculateCouponDiscount();
+  // Subtotal per shop, on the same price basis as the cart total above
+  // (unitPriceOf honours the selected variant), so coupon eligibility is judged
+  // against exactly what the customer sees for that shop.
+  // Recomputed every render like `subtotal` above, so any quantity change,
+  // addition or removal flows straight through to coupon eligibility.
+  const shopSubtotals = entries.reduce((map, e) => {
+    const sid = String(e.item?.shop_id || '');
+    if (sid) map[sid] = (map[sid] || 0) + unitPriceOf(e.item) * e.qty;
+    return map;
+  }, {});
+
+  // The subtotal the selected coupon is allowed to act on: only the shop it was
+  // chosen for. This is what stops Shop A's coupon touching Shop B's products.
+  const couponShopSubtotal =
+    selectedCouponShopId == null ? 0 : Number(shopSubtotals[String(selectedCouponShopId)]) || 0;
+
+  // Eligible subtotal RANGE from coupon_code_t:
+  //   coupon_upto_price      = minimum eligible shop subtotal
+  //   coupon_max_price_limit = maximum eligible shop subtotal (0 = no ceiling)
+  // Both bounds inclusive. Mirrors CouponSelectionScreen and the backend.
+  const couponEligible = (() => {
+    if (!selectedCoupon || selectedCouponShopId == null) return false;
+    const couponShop = Number(selectedCoupon.shop_id) || 0;
+    // Shop-specific coupons only apply to their own shop; 0 is the global one.
+    if (couponShop !== 0 && couponShop !== Number(selectedCouponShopId)) return false;
+    if (couponShopSubtotal <= 0) return false; // no products left for that shop
+    const min = Number(selectedCoupon.coupon_upto_price) || 0;
+    const max = Number(selectedCoupon.coupon_max_price_limit) || 0;
+    if (min > 0 && couponShopSubtotal < min) return false;
+    if (max > 0 && couponShopSubtotal > max) return false;
+    return true;
+  })();
+
+  // Discount is a straight percentage of that ONE shop's subtotal. There is no
+  // maximum-discount column in coupon_code_t under this interpretation (both
+  // amount columns bound the eligible subtotal), so no cap is invented here —
+  // only a floor at the shop's own subtotal so a discount can never exceed the
+  // products it came from. Recomputed every render, so any quantity change,
+  // addition or removal re-derives it automatically.
+  const couponDiscount = couponEligible
+    ? Math.min(
+        couponShopSubtotal,
+        Math.round(((couponShopSubtotal * (Number(selectedCoupon.coupon_percentage) || 0)) / 100) * 100) / 100,
+      )
+    : 0;
+
+  // Drop a coupon that has stopped qualifying — the shop's products were
+  // removed, or its subtotal moved outside the eligible range.
+  useEffect(() => {
+    if (selectedCoupon && !couponEligible) {
+      console.log('[CART] Coupon no longer eligible for shop', selectedCouponShopId, '- clearing');
+      clearCoupon();
+    }
+  }, [selectedCoupon, couponEligible, selectedCouponShopId, clearCoupon]);
 
   // Delivery + packing come from the shop's /getshoplist row; minimum_order gates
   // placing the order.
@@ -935,7 +1006,23 @@ const DailyNeedsCart = ({
       );
       return;
     }
-    
+
+    // Last line of defence before the order is posted: a product can go
+    // inactive in its shop while it is already sitting in the cart (the backend
+    // recomputes active_status against the availability window on every fetch).
+    // Nothing is auto-removed — the customer is told which lines to drop.
+    const unavailableLines = entries.filter(e => isItemUnavailable(e.item));
+    if (unavailableLines.length) {
+      const names = unavailableLines
+        .map(e => e.item?.name || e.item?.item_name || 'an item')
+        .join(', ');
+      Alert.alert(
+        'Some items are unavailable',
+        `${names} ${unavailableLines.length === 1 ? 'is' : 'are'} currently unavailable. Please remove ${unavailableLines.length === 1 ? 'it' : 'them'} to place your order.`,
+      );
+      return;
+    }
+
     const totalUnits = entries.reduce((s, e) => s + e.qty, 0);
 
     const sub_order_array = entries.map(e => {
@@ -976,7 +1063,11 @@ const DailyNeedsCart = ({
       total_saving_amount: savings,
       coupon_amount: couponDiscount,
       coupon_type: 0,
-      coupon_id: selectedCoupon?.id || 0,
+      coupon_id: (couponEligible && selectedCoupon?.id) || 0,
+      // The shop the coupon was applied to. The backend re-validates against
+      // this and recomputes coupon_amount itself — the value above is only
+      // what the cart displayed, never what the order is charged.
+      coupon_shop_id: (couponEligible && selectedCouponShopId) || 0,
       delivery_charges: deliveryCharge,
       grand_total: grandTotal,
       location_id: location?.id || location?.location_id || DEFAULT_LOCATION_ID,
@@ -985,7 +1076,7 @@ const DailyNeedsCart = ({
       payment_id: '',
       order_status: 0,
       order_instructions: '',
-      delivery_instructions: '',
+      delivery_instructions: deliveryInstructions.trim(),
       delivery_address: selectedAddress.full_address,
       order_latitude: String(
         selectedAddress?.customer_latitude || location?.location_latitude || USER_LAT,
@@ -1011,6 +1102,9 @@ const DailyNeedsCart = ({
       const res = await placeOrder(payload);
       setPlacedOrderId(res?.id ?? null);
       setOrderPlaced(true);
+      // The note belonged to the order that just went out; the next one starts
+      // from a blank box.
+      setDeliveryInstructions('');
       // Empty the cart that was just ordered. Not every screen passes onClear,
       // so clear the shared grocery cart directly as well.
       clearGroceryCart();
@@ -1318,13 +1412,12 @@ const DailyNeedsCart = ({
                   })}
               </View>
             );
-          })
-        ) : (
-          <View style={styles.emptyWrap}>
-            <Text style={styles.emptyText}>Your cart is empty</Text>
-          </View>
-        )}
-
+            
+          })) : (
+  <View style={styles.emptyWrap}>
+    <Text style={styles.emptyText}>Your cart is empty</Text>
+  </View>
+)}
         {/* Delivery details — from the customer's saved addresses. "Change" opens
             the full Address screen to pick another address or add a new one. */}
         <View style={styles.card}>
@@ -1350,6 +1443,10 @@ const DailyNeedsCart = ({
                 subtitle={
                   selectedAddress.customer_mobile_number || customer?.customer_mobile_number || ''
                 }
+                // Same destination as the address row above it: the receiver's
+                // name and number belong to the chosen address, so tapping
+                // either row opens the Address screen to change it.
+                onPress={() => setAddressScreenOpen(true)}
               />
             </>
           ) : (
@@ -1366,6 +1463,16 @@ const DailyNeedsCart = ({
           )}
         </View>
 
+        {/* Delivery instructions — optional note for the delivery partner,
+            stored on the order as delivery_instructions. */}
+        {hasItems && (
+          <DeliveryInstructionsCard
+            value={deliveryInstructions}
+            onChange={setDeliveryInstructions}
+            color={TEAL}
+          />
+        )}
+
         {/* Apply coupons */}
         <View style={[styles.card, { paddingVertical: hp('0.4%') }]}>
           <RowLink
@@ -1380,6 +1487,17 @@ const DailyNeedsCart = ({
 
         {/* Add more */}
         <Text style={styles.addMoreTitle}>Add More</Text>
+        {addMoreItems === null ? (
+          <LoadingState color={TEAL} />
+        ) : addMoreError ? (
+          <ErrorState
+            message="Could not load suggestions."
+            onRetry={() => setAddMoreKey(k => k + 1)}
+            color={TEAL}
+          />
+        ) : addMoreList.length === 0 ? (
+          <EmptyState message="No suggestions available right now." />
+        ) : (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -1396,6 +1514,7 @@ const DailyNeedsCart = ({
             />
           ))}
         </ScrollView>
+        )}
 
         {/* Billing */}
         <View style={styles.card}>
@@ -1410,7 +1529,7 @@ const DailyNeedsCart = ({
           </View>
 
           {/* Coupon Section */}
-          <TouchableOpacity
+          {/* <TouchableOpacity
             style={[styles.couponRow, selectedCoupon && styles.couponRowSelected]}
             activeOpacity={0.7}
             onPress={() => {
@@ -1433,10 +1552,24 @@ const DailyNeedsCart = ({
               </View>
             </View>
             <Text style={styles.couponArrow}>›</Text>
-          </TouchableOpacity>
+          </TouchableOpacity> */}
 
           <View style={styles.billRow}>
-            <Text style={styles.billLabel}>Coupon Discount</Text>
+            <View>
+              <Text style={styles.billLabel}>Coupon Discount</Text>
+              {/* Which coupon, on which shop's items, plus manual removal. */}
+              {!!selectedCoupon && couponEligible && (
+                <View style={styles.couponAppliedRow}>
+                  <Text style={styles.billSubLabel}>
+                    {selectedCoupon.coupon_name} ({Number(selectedCoupon.coupon_percentage) || 0}% of{' '}
+                    {money(couponShopSubtotal)})
+                  </Text>
+                  <TouchableOpacity activeOpacity={0.7} onPress={clearCoupon} hitSlop={8}>
+                    <Text style={styles.couponRemoveText}>Remove</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+            </View>
             <Text style={styles.billSaving}>- {money(couponDiscount)}</Text>
           </View>
           <View style={styles.billRow}>
@@ -1581,18 +1714,27 @@ const DailyNeedsCart = ({
               <ScrollView style={styles.variantList}>
                 {pickerProduct.quantities.map(q => {
                   const selected = pickerVariant?.id === q.id;
+                  const sizeAvailable = isVariantAvailable(q);
                   return (
                     <TouchableOpacity
                       key={q.id}
-                      style={[styles.variantOption, selected && styles.variantOptionSelected]}
-                      activeOpacity={0.8}
+                      style={[
+                        styles.variantOption,
+                        selected && styles.variantOptionSelected,
+                        !sizeAvailable && styles.variantOptionDisabled,
+                      ]}
+                      activeOpacity={sizeAvailable ? 0.8 : 1}
+                      disabled={!sizeAvailable}
                       onPress={() => setPickerVariant(q)}
                     >
                       <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
                         {selected && <Text style={styles.variantRadioTick}>✓</Text>}
                       </View>
                       <View style={styles.variantInfo}>
-                        <Text style={styles.variantMeasure}>{q.measurement_type}</Text>
+                        <Text style={styles.variantMeasure}>
+                          {q.measurement_type}
+                          {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                        </Text>
                         {Number(q.discount_percentage) > 0 && (
                           <View style={styles.variantPriceRow}>
                             <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
@@ -1627,12 +1769,18 @@ const DailyNeedsCart = ({
       <CouponSelectionScreen
         visible={couponModalOpen}
         onClose={() => setCouponModalOpen(false)}
-        onSelectCoupon={(coupon) => setSelectedCoupon(coupon)}
+        onSelectCoupon={(coupon, shopId) => {
+          // Replaces any previous selection — one coupon per order, and it
+          // carries the shop whose products it is allowed to discount.
+          setSelectedCoupon(coupon);
+          setSelectedCouponShopId(shopId == null ? null : Number(shopId));
+        }}
         locationId={location?.id || location?.location_id || DEFAULT_LOCATION_ID}
         shopId={Number(entries[0]?.item?.shop_id) || ADD_MORE_SHOP_ID}
         categoryId={GROCERY_CATEGORY_ID}
         subtotal={subtotal}
         entries={entries}
+        shopSubtotals={shopSubtotals}
       />
 
       {/* Product details modal for Add More items */}
@@ -1662,6 +1810,24 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: BG,
+  },
+
+  // ---- Unavailable (inactive in this shop) ----
+  unavailableTag: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#C2410C',
+    marginTop: 3,
+  },
+  addBtnDisabled: {
+    backgroundColor: '#E6E8EA',
+    borderColor: '#E6E8EA',
+  },
+  addBtnTextDisabled: {
+    color: '#9AA0A6',
+  },
+  variantOptionDisabled: {
+    opacity: 0.45,
   },
 
   // ---- Header ----
@@ -1932,22 +2098,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: '#FDEDE8',
-  },
-  sizeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 5,
-  },
-  sizeText: {
-    fontSize: 12,
-    color: '#666666',
-    fontWeight: '600',
-  },
-  sizeChevron: {
-    width: wp('3%'),
-    height: wp('3%'),
-    marginLeft: 4,
-    tintColor: '#888888',
   },
   qtySelector: {
     flexDirection: 'row',
@@ -2388,6 +2538,19 @@ const styles = StyleSheet.create({
     color: '#9AA3B2',
     marginTop: 1,
   },
+  // Applied-coupon line under "Coupon Discount": which coupon, on which shop's
+  // subtotal, plus the manual Remove action.
+  couponAppliedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  couponRemoveText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#E0583B',
+    marginLeft: 8,
+  },
   billDivider: {
     borderBottomWidth: 1,
     borderStyle: 'dashed',
@@ -2688,3 +2851,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 });
+
+
+
+
+
+
+
+
+
+
+
+

@@ -19,11 +19,15 @@
 
 // export const BASE_URL = 'https://godavariwave.in:2413/public_app';
 
-// Local BE on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
-export const BASE_URL = 'https://zelvnest.com:2414/public_app';
+// ACTIVE: PRODUCTION. Used for release builds and for testing against live data.
+// export const BASE_URL = 'https://zelvnest.com:2414/public_app';
 
-//export const BASE_URL = 'https://zelvnest.com:2414/public_app';
-
+// LOCAL backend on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
+// `localhost` on the phone is forwarded to this PC by the tunnel, so the backend
+// does not need to be on the same Wi-Fi. Keep `npm run tunnel` running.
+// Swap back to this for local development.
+// export const BASE_URL = 'http://192.168.1.14:2409/public_app';
+export const BASE_URL = 'http://localhost:2409/public_app';
 
 // --- Static test login (for app review / QA) --------------------------------
 // Logging in with any number in TEST_LOGINS skips the OTP SMS and always
@@ -75,8 +79,16 @@ export const ENDPOINTS = {
   pauseSubscription: '/pause_subscription', // POST body: { customer_id, id, pause_days } -> pauses the next delivery, pushes next_delivery_date ahead
   changeSubscription: '/change_subscription', // POST body: { customer_id, id, tin_type('Normal'|'Premium'), water_type, timeline_id, delivery_slot('10 AM - 11 AM'|'1 PM - 3 PM'), item_price } -> changes the subscription (once/month)
   getSubscriptionHistory: '/getsubscription_history', // POST body: { customer_id, id } -> that subscription's past deliveries (recieved_subscription_order_times_t)
+  getSubscriptionSlots: '/get_subscription_slots', // POST body: { location_id } -> { slots[], tin_types[], water_types[], max_pause_days, pause_min_days_before, change_allowed_once_per, book_in_advance_hours }
+  notificationsList: '/notificationslist', // POST body: { location_id } -> [ { id, notification_title, notification_description } ] from notifications_t
+  postPlayerId: '/postplayer_id', // POST body: { user_id, player_id } -> upserts the customer's FCM device token in player_ids_list_t (user_type 0 is set server-side)
   getOrderList: '/getorderlist', // POST body: { customer_id, order_id } (order_id 0 = all) -> that customer's orders (order_lst_t + shop info)
   getOrderDetails: '/getorderdetails', // POST body: { order_id } (numeric order_lst_t.id) -> that order's line items (sub_orders_items_t)
+  postOrderRating: '/postorderrating', // POST body: { order_id, shop_id, rating, comment } -> writes order_lst_t.order_rating_status/rating_comment, then folds the score into shop_list_t.shop_rating
+  // Customer-initiated cancellation. Only succeeds while order_status is still
+  // '0' (placed): the controller checks that first and answers status 300 once
+  // the vendor has accepted the order.
+  cancelOrder: '/cancleorder', // POST body: { order_id, customer_id, order_cancel_msg } (note: backend route spelling)
   // Customer delivery addresses (customer_delivery_address_t). post inserts a new address (or updates when `id` is sent).
   postCustomerAddress: '/post_customer_delivery_address', // POST body: { customer_id, customer_name, customer_mobile_number, address_type, full_address, customer_latitude, customer_longitude, location_id }
   getCustomerAddresses: '/get_customer_delivery_address', // POST body: { customer_id } -> that customer's saved addresses
@@ -106,25 +118,32 @@ export const GOOGLE_MAPS_API_KEY = 'AIzaSyA3NlJhq9XIJe97ChvDaGB3woeXvtJly3M';
 // Origin of the API (scheme://host:port), derived from BASE_URL -> http://192.168.1.6:2409
 export const API_ORIGIN = BASE_URL.replace(/\/public_app\/?$/, '');
 
-// The backend returns absolute image URLs pointing at `localhost` (e.g.
-// http://localhost:2409/upload_images/...). On a physical device `localhost`
-// is the phone itself, so those images fail to load. Swap whatever
-// scheme://host:port prefix the server sent for our real API origin.
-export function resolveImageUrl(url) {
-  if (!url || typeof url !== 'string') return url;
-  return url.replace(/^https?:\/\/[^/]+/i, API_ORIGIN);
-}
-
-// Banner images come from two sources (see banners_lst_t):
-//   - this node server, as http://localhost:2409/upload_images/banners/... URLs
-//     -> must be rewritten to API_ORIGIN or they break on a physical device.
-//   - an external CDN, as https://varadhifood.com/uploaded_images/banners/... URLs
-//     -> must be left exactly as-is.
-// So, unlike resolveImageUrl (which rewrites any host), this only swaps a
-// server-local host (localhost / 127.0.0.1) and leaves every other host intact.
-export function resolveBannerImageUrl(url) {
+// Image URLs come back from the backend from two different sources:
+//
+//   - this node server, as http://localhost:2409/upload_images/... URLs. On a
+//     physical device `localhost` is the phone itself, so these must be
+//     rewritten to the real API origin or they never load.
+//   - an external host, e.g. https://godavariwave.in/zelvnestadmin/upload_images/...
+//     (what production actually serves) or https://varadhifood.com/... These
+//     must be left exactly as they are.
+//
+// So only a server-local host is ever swapped. An earlier version of
+// resolveImageUrl rewrote the host of EVERY url, which was harmless while
+// BASE_URL pointed at localhost but silently broke every category / location /
+// profile image the moment BASE_URL was switched to production.
+function rewriteLocalHost(url) {
   if (!url || typeof url !== 'string') return url;
   return url.replace(/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/i, API_ORIGIN);
+}
+
+// Category / location / profile images.
+export function resolveImageUrl(url) {
+  return rewriteLocalHost(url);
+}
+
+// Banner and order-item images (see banners_lst_t). Same rule.
+export function resolveBannerImageUrl(url) {
+  return rewriteLocalHost(url);
 }
 
 // banners_lst_t.banner_type — where each banner is shown in the app.

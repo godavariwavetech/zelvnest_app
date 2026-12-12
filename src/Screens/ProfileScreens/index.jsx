@@ -2,6 +2,7 @@ import MyAccount from './MyAccount';
 import MySubscription from './MySubscription';
 import Address from './Address';
 import Wishlist from './Wishlist';
+import Notifications from './Notifications';
 import HelpSupport from './HelpSupport';
 import AboutUs from './AboutUs';
 import TermsConditions from './TermsConditions';
@@ -14,6 +15,7 @@ const PROFILE_SCREENS = {
   subscription: MySubscription,
   address: Address,
   wishlist: Wishlist,
+  notifications: Notifications,
   help: HelpSupport,
   about: AboutUs,
   terms: TermsConditions,

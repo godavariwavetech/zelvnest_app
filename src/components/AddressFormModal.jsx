@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
+  Image,
   StyleSheet,
   ScrollView,
   TouchableOpacity,
@@ -11,6 +12,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import LinearGradient from 'react-native-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
@@ -18,12 +21,19 @@ import {
 import { saveAddress } from '../api/address';
 import { DEFAULT_LOCATION_ID, USER_LAT, USER_LNG } from '../api/config';
 
+const backIcon = require('../assets/icons/back.png');
+
 const TEAL = '#0E7C9D';
 const ADDRESS_TYPES = ['Home', 'Work', 'Other'];
 
 /**
- * Reusable bottom-sheet form to add / update a customer delivery address.
+ * Full-screen form to add / update a customer delivery address.
  * Used by the Address screen and the cart's "Add Address" empty state.
+ *
+ * Presented as a full-screen Modal (not a bottom sheet) so the keyboard can
+ * never cover the lower fields: the body scrolls inside a KeyboardAvoidingView
+ * and the Save button travels with the content, so every field and the submit
+ * action stay reachable while typing.
  *
  * @param {object}   props
  * @param {boolean}  props.visible
@@ -54,6 +64,7 @@ const AddressFormModal = ({
   existingTypes = [],
   onSaved,
 }) => {
+  const insets = useSafeAreaInsets();
   const customerId = customer?.customer_id;
   const isEdit = !!editAddress;
 
@@ -64,7 +75,9 @@ const AddressFormModal = ({
   const [coords, setCoords] = useState({ lat: '', lng: '' });
   const [saving, setSaving] = useState(false);
 
-  // Reset / prefill each time the sheet opens.
+  // Reset / prefill each time the form opens. In edit mode every field is
+  // populated from the selected address row; in add mode the form starts
+  // empty apart from the customer's own name/mobile.
   useEffect(() => {
     if (!visible) return;
     if (editAddress) {
@@ -132,20 +145,48 @@ const AddressFormModal = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.overlay}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <View style={styles.sheet}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View style={styles.root}>
+        {/* Header matches the Address screen this form opens from. The back
+            arrow is the existing close action (same onClose handler). */}
+        <LinearGradient
+          colors={['#bdeefa', '#26afd1']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 0, y: 1 }}
+          style={[styles.topGradient, { paddingTop: insets.top + 8 }]}
+        >
           <View style={styles.header}>
-            <Text style={styles.title}>{isEdit ? 'Edit Address' : 'Enter Address'}</Text>
-            <TouchableOpacity activeOpacity={0.7} onPress={onClose}>
-              <Text style={styles.close}>✕</Text>
+            <TouchableOpacity activeOpacity={0.7} onPress={onClose} hitSlop={8}>
+              <Image source={backIcon} style={styles.backArrow} resizeMode="contain" />
             </TouchableOpacity>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {isEdit ? 'Edit Address' : 'Add Address'}
+            </Text>
           </View>
+        </LinearGradient>
 
-          <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {/* behavior 'height' on Android works whether or not the window is
+            resized by adjustResize: React Native clamps the offset to the gap
+            between this view's bottom and the top of the keyboard. */}
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <ScrollView
+            style={styles.flex}
+            contentContainerStyle={[
+              styles.scrollContent,
+              { paddingBottom: hp('4%') + insets.bottom },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+          >
             <Text style={styles.fieldLabel}>Address type</Text>
             {isEdit ? (
               // Type is locked while editing so the update targets this same row.
@@ -213,20 +254,22 @@ const AddressFormModal = ({
                 📍 Location captured: {Number(coords.lat).toFixed(5)}, {Number(coords.lng).toFixed(5)}
               </Text>
             )}
-          </ScrollView>
 
-          <TouchableOpacity
-            style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
-            activeOpacity={0.9}
-            disabled={saving}
-            onPress={handleSave}
-          >
-            <Text style={styles.saveBtnText}>
-              {saving ? 'Saving…' : isEdit ? 'Update Address' : 'Save Address'}
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
+            {/* Inside the scroll view so the keyboard can never cover it and it
+                is always reachable by scrolling. */}
+            <TouchableOpacity
+              style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
+              activeOpacity={0.9}
+              disabled={saving}
+              onPress={handleSave}
+            >
+              <Text style={styles.saveBtnText}>
+                {saving ? 'Saving…' : isEdit ? 'Update Address' : 'Save Address'}
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 };
@@ -234,28 +277,35 @@ const AddressFormModal = ({
 export default AddressFormModal;
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    justifyContent: 'flex-end',
-  },
-  sheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    paddingHorizontal: wp('5%'),
-    paddingTop: hp('2%'),
-    paddingBottom: hp('3%'),
-    maxHeight: hp('85%'),
+  root: { flex: 1, backgroundColor: '#FFFFFF' },
+  flex: { flex: 1 },
+  topGradient: {
+    borderBottomLeftRadius: 12,
+    borderBottomRightRadius: 12,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: hp('1.5%'),
+    paddingHorizontal: wp('4%'),
+    paddingBottom: hp('3%'),
+    paddingTop: hp('2%'),
   },
-  title: { fontSize: wp('5%'), fontWeight: '800', color: '#1A1A1A' },
-  close: { fontSize: wp('5%'), color: '#8A9298', paddingHorizontal: 4 },
+  backArrow: {
+    height: wp('5%'),
+    width: wp('8%'),
+    tintColor: TEAL,
+  },
+  headerTitle: {
+    flex: 1,
+    fontSize: wp('5%'),
+    fontWeight: '700',
+    color: TEAL,
+    marginLeft: 14,
+  },
+  scrollContent: {
+    paddingHorizontal: wp('5%'),
+    paddingTop: hp('1%'),
+  },
 
   fieldLabel: {
     fontSize: wp('3.5%'),

@@ -39,19 +39,23 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
   const [editAddress, setEditAddress] = useState(null); // address being edited, if any
   const [refreshing, setRefreshing] = useState(false);
 
+  // Returns the server rows so callers can act on them (null when the request
+  // failed, which must not be mistaken for "the customer has no addresses").
   const loadAddresses = useCallback(async () => {
     if (!customerId) {
       setAddresses([]);
       setRefreshing(false);
-      return;
+      return [];
     }
     try {
       setAddresses(current => current == null ? null : current);
       const rows = await getAddresses(customerId);
       setAddresses(rows);
+      return rows;
     } catch (e) {
       console.log('[Address] getAddresses error:', e.message);
       setAddresses(current => current || []);
+      return null;
     } finally {
       setRefreshing(false);
     }
@@ -66,6 +70,49 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
   useEffect(() => {
     loadAddresses();
   }, [loadAddresses]);
+
+  // Keep App's active delivery address in step with the rows the server just
+  // returned: adopt an edited copy, and drop one whose row is gone. The upsert
+  // behind /post_customer_delivery_address is keyed on
+  // (customer_id, address_type) and keeps the row id, so an edit is the same id
+  // carrying new values — which is why this matches on id and compares fields.
+  //
+  // It runs on mount, on pull-to-refresh and after every save/delete, so the
+  // Home header is already correct by the time the customer navigates back.
+  useEffect(() => {
+    if (!Array.isArray(addresses)) return; // still loading, or the fetch failed
+    const activeId = selectedAddress?.id;
+    if (activeId == null) return; // nothing selected — never auto-pick one here
+    const server = addresses.find(a => Number(a.id) === Number(activeId));
+    if (!server) {
+      onSelectAddress && onSelectAddress(null);
+      return;
+    }
+    // Only hand App a new object when a field it actually renders changed;
+    // otherwise every refetch would replace the object and loop forever.
+    const changed = [
+      'full_address',
+      'address_type',
+      'customer_name',
+      'customer_mobile_number',
+      'customer_latitude',
+      'customer_longitude',
+    ].some(k => String(server[k] ?? '') !== String(selectedAddress[k] ?? ''));
+    if (changed) onSelectAddress && onSelectAddress(server);
+  }, [addresses, selectedAddress, onSelectAddress]);
+
+  // After a save, the row the customer just entered becomes the active delivery
+  // address — both for a brand-new address and for an edit of an existing one.
+  // The upsert is keyed on address_type, so that type identifies the saved row.
+  const handleSaved = useCallback(
+    async payload => {
+      const rows = await loadAddresses();
+      if (!Array.isArray(rows)) return;
+      const saved = rows.find(a => a.address_type === payload?.address_type);
+      if (saved) onSelectAddress && onSelectAddress(saved);
+    },
+    [loadAddresses, onSelectAddress],
+  );
 
   const openForm = ({ coords = null, address = '' } = {}) => {
     setEditAddress(null);
@@ -115,6 +162,18 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
         onPress: async () => {
           try {
             await deleteAddress(addr.id, customerId);
+            // The deleted row may be the one App is using as the active
+            // delivery address. App owns that state (and persists it to the
+            // session), so without clearing it the Home header keeps showing a
+            // deleted address and restores it on the next app start. Cleared to
+            // null rather than auto-picking another address: the customer
+            // chooses which one is active.
+            if (
+              selectedAddress?.id != null &&
+              Number(selectedAddress.id) === Number(addr.id)
+            ) {
+              onSelectAddress && onSelectAddress(null);
+            }
             loadAddresses();
           } catch (e) {
             console.log('[Address] deleteAddress error:', e.message);
@@ -277,7 +336,7 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
         initialAddress={formAddress}
         editAddress={editAddress}
         existingTypes={Array.isArray(addresses) ? addresses.map(a => a.address_type) : []}
-        onSaved={loadAddresses}
+        onSaved={handleSaved}
       />
     </View>
   );

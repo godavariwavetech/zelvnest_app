@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,10 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   StatusBar,
+  Alert,
+  AppState,
+  Linking,
+  TextInput,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
@@ -17,9 +21,31 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
-import { getOrderDetails } from '../../api/orders';
+import {
+  getOrderDetails,
+  cancelOrder,
+  getOrderById,
+  submitOrderRating,
+} from '../../api/orders';
 import { resolveBannerImageUrl } from '../../api/config';
 import { getCategoryName } from '../../context/CategoryContext';
+import CancelOrderModal from '../../components/CancelOrderModal';
+import { useBottomTabBarHeight } from '../../components/BottomTabBar';
+import {
+  statusLabel,
+  isCancellable,
+  CANCEL_WINDOW_HINT,
+  buildOrderTimeline,
+  deliveryPartner,
+  shippingDetails,
+  isTerminal,
+} from '../../utils/orderStatus';
+
+// How often the screen refetches its order row while the order is still moving.
+// Only one row is fetched (getorderlistMdl narrowed to this id) and polling
+// stops as soon as the order is delivered, cancelled or rejected, so an open
+// screen costs two requests a minute at most and a finished order costs none.
+const LIVE_POLL_MS = 30000;
 
 const backIcon = require('../../assets/icons/back.png');
 const shopFallback = require('../../assets/waterStore3.png');
@@ -88,14 +114,6 @@ const getMainCategoryForItem = (item) => {
   return categoryField || 'Others';
 };
 
-// Mirror OrdersScreen's status logic so the badge matches the list.
-const statusLabel = o => {
-  if (o.order_deliverd_date_time) return 'Delivered';
-  if (Number(o.order_status) === 5 || o.order_cancel_msg) return 'Cancelled';
-  if (o.accept_order_date_time) return 'Accepted';
-  return 'Placed';
-};
-
 const money = n =>
   `₹${Number(n || 0).toLocaleString('en-IN', {
     minimumFractionDigits: 2,
@@ -152,15 +170,197 @@ const Row = ({ label, value, strong, green }) => (
   </View>
 );
 
-const DailyEssentailsOrderDetails = ({ order, onBack }) => {
+// One milestone in the order's progress. Completed steps get the filled teal
+// dot, the solid connector and their timestamp; pending steps stay grey and
+// show no time, because the backend has not recorded one for them yet.
+const TimelineStep = ({ step, isLast }) => (
+  <View style={styles.tlRow}>
+    <View style={styles.tlGutter}>
+      <View style={[styles.tlDot, step.done ? styles.tlDotDone : styles.tlDotPending]}>
+        {step.done ? <Text style={styles.tlTick}>✓</Text> : null}
+      </View>
+      {!isLast && (
+        <View
+          style={[styles.tlLine, step.done ? styles.tlLineDone : styles.tlLinePending]}
+        />
+      )}
+    </View>
+    <View style={[styles.tlBody, isLast && styles.tlBodyLast]}>
+      <Text style={[styles.tlLabel, step.done ? styles.tlLabelDone : styles.tlLabelPending]}>
+        {step.label}
+      </Text>
+      {!!step.at && <Text style={styles.tlAt}>{step.at}</Text>}
+    </View>
+  </View>
+);
+
+// The assigned delivery partner. Rendered only when deliveryPartner() returned
+// a real row, so an unassigned order shows nothing rather than a placeholder.
+const DeliveryPartnerCard = ({ partner }) => {
+  const call = () => {
+    if (!partner.phone) return;
+    Linking.openURL(`tel:${partner.phone}`).catch(() =>
+      Alert.alert('Could not place the call', 'Please dial the number manually.'),
+    );
+  };
+  return (
+    <View style={styles.card}>
+      <View style={styles.dpRow}>
+        <View style={styles.dpAvatar}>
+          <Text style={styles.dpAvatarText}>
+            {(partner.name || 'D').trim().charAt(0).toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.dpInfo}>
+          <Text style={styles.dpName} numberOfLines={1}>
+            {partner.name || 'Delivery partner'}
+          </Text>
+          <Text style={styles.dpMeta}>Partner ID: {partner.id}</Text>
+          {!!partner.phone && <Text style={styles.dpMeta}>{partner.phone}</Text>}
+        </View>
+        {!!partner.phone && (
+          <TouchableOpacity style={styles.dpCallBtn} activeOpacity={0.85} onPress={call}>
+            <Text style={styles.dpCallText}>Call</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+    </View>
+  );
+};
+
+// Rating + comment for a delivered order, saved through the existing
+// /postorderrating endpoint. Once the order carries a rating the form is
+// replaced by what was submitted, matching the backend's one-rating-per-order
+// update (it overwrites order_rating_status rather than appending).
+const FeedbackSection = ({ order, onSubmitted }) => {
+  const saved = Number(order?.order_rating_status) || 0;
+  const [stars, setStars] = useState(saved);
+  const [comment, setComment] = useState(String(order?.rating_comment || ''));
+  const [busy, setBusy] = useState(false);
+
+  const send = async () => {
+    if (!stars || busy) return;
+    try {
+      setBusy(true);
+      await submitOrderRating({
+        orderId: order?.id,
+        shopId: order?.shop_id,
+        rating: stars,
+        comment,
+      });
+      onSubmitted?.({ order_rating_status: stars, rating_comment: comment });
+    } catch (e) {
+      console.log('[OrderDetails] submitOrderRating error:', e.message);
+      Alert.alert('Could not save', 'Your feedback could not be saved. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <View style={styles.fbStars}>
+        {[1, 2, 3, 4, 5].map(n => (
+          <TouchableOpacity
+            key={n}
+            activeOpacity={0.7}
+            disabled={saved > 0 || busy}
+            onPress={() => setStars(n)}
+            hitSlop={6}
+          >
+            <Text style={[styles.fbStar, n <= stars && styles.fbStarOn]}>★</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+      {saved > 0 ? (
+        !!String(order?.rating_comment || '').trim() && (
+          <Text style={styles.instructionsText}>{String(order.rating_comment).trim()}</Text>
+        )
+      ) : (
+        <>
+          <TextInput
+            style={styles.fbInput}
+            placeholder="Tell us about your order (optional)"
+            placeholderTextColor="#9AA5B1"
+            value={comment}
+            onChangeText={setComment}
+            multiline
+            maxLength={250}
+          />
+          <TouchableOpacity
+            style={[styles.fbSubmit, (!stars || busy) && styles.fbSubmitDisabled]}
+            activeOpacity={0.85}
+            disabled={!stars || busy}
+            onPress={send}
+          >
+            <Text style={styles.fbSubmitText}>
+              {busy ? 'Saving…' : 'Submit Feedback'}
+            </Text>
+          </TouchableOpacity>
+        </>
+      )}
+    </View>
+  );
+};
+
+/**
+ * Order details for one order_lst_t row.
+ *
+ * @param {object}   props
+ * @param {object}   props.order        The order row from getOrderList.
+ * @param {object}   [props.customer]   Signed-in customer, needed to cancel.
+ * @param {function} [props.onBack]
+ * @param {function} [props.onCancelled] Called after a successful cancel so the
+ *   order list behind this screen can reload.
+ */
+const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) => {
   const insets = useSafeAreaInsets();
+  // This screen renders inside the Orders tab, so the absolutely-positioned
+  // BottomTabBar floats over its bottom edge. Without this the last element
+  // (the Cancel Order button) sits behind the bar and cannot be tapped.
+  const tabBarHeight = useBottomTabBarHeight();
   const [items, setItems] = useState(null); // null = loading
   const [shopImgError, setShopImgError] = useState(false);
   const [collapsed, setCollapsed] = useState({});
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  // Fields the cancel wrote server-side. `order` is a prop owned by the list
+  // screen, so patch over it locally instead of waiting for a refetch — the
+  // badge and the cancel button then update the moment the request succeeds.
+  const [cancelPatch, setCancelPatch] = useState(null);
+  // The order row as the backend currently has it. `order` is only the snapshot
+  // the list screen passed in, so it goes stale the moment the admin accepts the
+  // order or assigns a partner. This is refetched live and takes precedence.
+  const [liveRow, setLiveRow] = useState(null);
+  // Feedback written from this screen, applied locally so the section flips to
+  // its submitted state without waiting for the next poll.
+  const [ratingPatch, setRatingPatch] = useState(null);
 
   const orderId = order?.id;
+  const customerId = customer?.customer_id ?? customer?.id;
+  // What the screen renders: the list snapshot, overlaid with the live row, then
+  // with whatever this screen wrote itself.
+  const liveOrder = {
+    ...(order || {}),
+    ...(liveRow || {}),
+    ...(cancelPatch || {}),
+    ...(ratingPatch || {}),
+  };
+
+  // One /getorderlist call narrowed to this order. Deliberately never throws: a
+  // failed poll keeps the row already on screen instead of blanking a working
+  // screen on a flaky connection.
+  const refetchOrder = useCallback(async () => {
+    if (!orderId || !customerId) return;
+    try {
+      const row = await getOrderById(customerId, orderId);
+      if (row) setLiveRow(row);
+    } catch (e) {
+      console.log('[OrderDetails] getOrderById error:', e.message);
+    }
+  }, [orderId, customerId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,6 +370,9 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
       return undefined;
     }
     if (refreshKey === 0) setItems(null);
+    // The line items and the order row are independent: the items come from
+    // sub_orders_items_t and never change, the row carries the live status.
+    refetchOrder();
     getOrderDetails(orderId)
       .then(list => {
         if (!cancelled) setItems(list);
@@ -184,7 +387,48 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
     return () => {
       cancelled = true;
     };
-  }, [orderId, refreshKey]);
+  }, [orderId, refreshKey, refetchOrder]);
+
+  // Whether the backend will ever move this order again — kept as a primitive
+  // so the polling effect below does not re-subscribe on every render.
+  const terminal = isTerminal(liveOrder);
+
+  // Live updates, so order progress appears without the customer reopening the
+  // app. The row is refetched on an interval while the order is still in
+  // flight; the interval is torn down once the order is delivered, cancelled or
+  // rejected, and whenever the app leaves the foreground. A finished order and
+  // a backgrounded app therefore poll nothing at all.
+  useEffect(() => {
+    if (!orderId || !customerId || terminal) return undefined;
+
+    let timer = null;
+    const start = () => {
+      if (timer) return;
+      timer = setInterval(refetchOrder, LIVE_POLL_MS);
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    start();
+    const sub = AppState.addEventListener('change', next => {
+      if (next === 'active') {
+        // Catch up at once on return, then resume the interval.
+        refetchOrder();
+        start();
+      } else {
+        stop();
+      }
+    });
+
+    return () => {
+      stop();
+      sub.remove();
+    };
+  }, [orderId, customerId, terminal, refetchOrder]);
 
   const onRefresh = () => {
     if (refreshing) return;
@@ -192,9 +436,49 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
     setRefreshKey(key => key + 1);
   };
 
-  const status = statusLabel(order || {});
+  const status = statusLabel(liveOrder);
   const cancelled = status === 'Cancelled';
+  const rejected = status === 'Rejected';
   const delivered = status === 'Delivered';
+  // The cancel window closes the moment the vendor accepts the order, so the
+  // action disappears from the screen at the same time (see utils/orderStatus).
+  const cancellable = isCancellable(liveOrder);
+
+  // All three read only what the API returned for THIS order: the milestone
+  // timestamps, the joined delivery partner row, and the address frozen onto
+  // the order when it was placed.
+  const timeline = buildOrderTimeline(liveOrder);
+  const partner = deliveryPartner(liveOrder);
+  const shipping = shippingDetails(liveOrder);
+
+  const handleCancel = async reason => {
+    if (!orderId || cancelling) return;
+    try {
+      setCancelling(true);
+      const res = await cancelOrder({ orderId, customerId, reason });
+      setCancelOpen(false);
+      if (res.cancelled) {
+        // 4 = cancelled (order_lst_t.order_status), what the backend just wrote.
+        setCancelPatch({ order_status: 4, order_cancel_msg: reason });
+        onCancelled?.(orderId);
+        Alert.alert('Order cancelled', 'Your order has been cancelled.');
+      } else {
+        // The vendor accepted it between the screen rendering and the tap, so the
+        // window has closed — reflect that instead of leaving a dead button.
+        setCancelPatch({ order_status: 1 });
+        onCancelled?.(orderId);
+        Alert.alert(
+          'Too late to cancel',
+          'The store has already accepted this order, so it can no longer be cancelled. Please contact support if you still need help.',
+        );
+      }
+    } catch (e) {
+      console.log('[OrderDetails] cancelOrder error:', e.message);
+      Alert.alert('Could not cancel', 'Something went wrong cancelling your order. Please try again.');
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const shopUri = resolveBannerImageUrl(order?.shop_image);
   const shopSource = shopUri && !shopImgError ? { uri: shopUri } : shopFallback;
@@ -272,7 +556,7 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
 
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 24 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarHeight + hp('2%') }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
@@ -295,23 +579,41 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
                 </Text>
                 <Text style={styles.orderMeta}>{order?.order_date}</Text>
               </View>
-              <View
-                style={[
-                  styles.badge,
-                  delivered ? styles.badgeDelivered : cancelled ? styles.badgeCancelled : styles.badgeActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.badgeText,
-                    delivered ? styles.badgeTextDelivered : cancelled ? styles.badgeTextCancelled : styles.badgeTextActive,
-                  ]}
-                >
-                  {status}
-                </Text>
-              </View>
+            
+<View
+  style={[
+    styles.badge,
+    delivered
+      ? styles.badgeDelivered
+      : cancelled || rejected
+        ? styles.badgeCancelled
+        : styles.badgeActive,
+  ]}
+>
+  <Text
+    style={[
+      styles.badgeText,
+      delivered
+        ? styles.badgeTextDelivered
+        : cancelled || rejected
+          ? styles.badgeTextCancelled
+          : styles.badgeTextActive,
+    ]}
+  >
+    {status}
+  </Text>
+</View>
+
             </View>
           </View>
+        )}
+
+        {/* Delivery partner — rendered only once one is actually assigned. */}
+        {!!partner && (
+          <>
+            <Text style={styles.sectionTitle}>Delivery Partner</Text>
+            <DeliveryPartnerCard partner={partner} />
+          </>
         )}
 
         {/* Items */}
@@ -364,12 +666,63 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
           )}
         </View>
 
-        {/* Delivery address */}
-        {!!order?.delivery_address && (
+        {/* Shipping details — the address saved with THIS order
+            (order_lst_t.customer_name / customer_mobile_number /
+            delivery_address, all frozen at placement time), never the
+            customer's current profile address. */}
+        {!!shipping && (
           <>
-            <Text style={styles.sectionTitle}>Delivery Address</Text>
+            <Text style={styles.sectionTitle}>Shipping Details</Text>
             <View style={styles.card}>
-              <Text style={styles.addressText}>{order.delivery_address}</Text>
+              {!!shipping.name && <Text style={styles.shipName}>{shipping.name}</Text>}
+              {!!shipping.phone && <Text style={styles.shipPhone}>{shipping.phone}</Text>}
+              {!!shipping.address && (
+                <Text style={styles.addressText}>{shipping.address}</Text>
+              )}
+            </View>
+          </>
+        )}
+
+        {/* Delivery instructions — only present when the customer wrote one in
+            the cart (order_lst_t.delivery_instructions). */}
+        {!!String(order?.delivery_instructions || '').trim() && (
+          <>
+            <Text style={styles.sectionTitle}>Delivery Instructions</Text>
+            <View style={styles.card}>
+              <Text style={styles.instructionsText}>
+                {String(order.delivery_instructions).trim()}
+              </Text>
+            </View>
+          </>
+        )}
+
+        {/* Order status — every step and timestamp comes from the order row's
+            own milestone columns, so a step only lights up once the backend has
+            actually recorded it. */}
+        <Text style={styles.sectionTitle}>Order Status</Text>
+        <View style={styles.card}>
+          {timeline.map((step, idx) => (
+            <TimelineStep
+              key={step.key}
+              step={step}
+              isLast={idx === timeline.length - 1}
+            />
+          ))}
+          {(cancelled || rejected) && (
+            <Text style={styles.tlTerminalNote}>
+              {rejected
+                ? 'This order was rejected by the store, so it did not progress further.'
+                : 'This order was cancelled, so it did not progress further.'}
+            </Text>
+          )}
+        </View>
+
+        {/* Why it was cancelled, when it was. */}
+        {cancelled && !!liveOrder.order_cancel_msg && (
+          <>
+            <Text style={styles.sectionTitle}>Cancellation Reason</Text>
+            <View style={styles.card}>
+              <Text style={styles.instructionsText}>{liveOrder.order_cancel_msg}</Text>
             </View>
           </>
         )}
@@ -392,7 +745,47 @@ const DailyEssentailsOrderDetails = ({ order, onBack }) => {
           <Text style={styles.payLabel}>Payment Method</Text>
           <Text style={styles.payValue}>{order?.payment_type || 'COD'}</Text>
         </View>
+
+        {/* Cancel — sits directly under the payment card, and is offered only
+            while the order is still waiting for the store to accept it. Once
+            accepted, the row below explains why it is gone. */}
+        {cancellable ? (
+          <View style={styles.cancelWrap}>
+            <TouchableOpacity
+              style={styles.cancelOrderBtn}
+              activeOpacity={0.85}
+              onPress={() => setCancelOpen(true)}
+            >
+              <Text style={styles.cancelOrderText}>Cancel Order</Text>
+            </TouchableOpacity>
+            <Text style={styles.cancelHint}>{CANCEL_WINDOW_HINT}</Text>
+          </View>
+        ) : status === 'Accepted' || status === 'Out for delivery' ? (
+          <Text style={styles.cancelClosedHint}>
+            This order can no longer be cancelled in the app because the store has already
+            accepted it. Contact Help &amp; Support if you need to change it.
+          </Text>
+        ) : null}
+
+        {/* Feedback — offered once the order has been delivered, written
+            through the existing /postorderrating endpoint. */}
+        {delivered && (
+          <>
+            <Text style={styles.sectionTitle}>Feedback</Text>
+            <FeedbackSection order={liveOrder} onSubmitted={setRatingPatch} />
+          </>
+        )}
       </ScrollView>
+
+      <CancelOrderModal
+        visible={cancelOpen}
+        order={liveOrder}
+        busy={cancelling}
+        onConfirm={handleCancel}
+        onClose={() => {
+          if (!cancelling) setCancelOpen(false);
+        }}
+      />
     </View>
   );
 };
@@ -547,13 +940,155 @@ const styles = StyleSheet.create({
   billDivider: { height: 1, backgroundColor: '#F0F0F0', marginVertical: hp('1%') },
 
   // ---- Payment ----
+  instructionsText: {
+    fontSize: wp('3.6%'),
+    color: '#3A4145',
+    lineHeight: wp('5.2%'),
+  },
+
+  // Cancel action (only rendered while the order is still cancellable).
+  cancelWrap: {
+    marginTop: hp('1%'),
+    alignItems: 'center',
+  },
+  cancelOrderBtn: {
+    alignSelf: 'stretch',
+    height: hp('6%'),
+    borderRadius: 14,
+    borderWidth: 1.4,
+    borderColor: '#E0583B',
+    backgroundColor: '#FFF5F3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelOrderText: {
+    fontSize: wp('4%'),
+    fontWeight: '700',
+    color: '#E0583B',
+  },
+  cancelHint: {
+    marginTop: hp('0.9%'),
+    fontSize: wp('3.1%'),
+    color: '#9AA0A6',
+    textAlign: 'center',
+    paddingHorizontal: wp('4%'),
+  },
+  cancelClosedHint: {
+    marginTop: hp('1.4%'),
+    fontSize: wp('3.1%'),
+    color: '#9AA0A6',
+    textAlign: 'center',
+    lineHeight: wp('4.6%'),
+    paddingHorizontal: wp('2%'),
+  },
   payCard: {
+    // No bottom margin: the Cancel action sits directly under this card, and
+    // clearance for the floating tab bar comes from the ScrollView's own
+    // contentContainerStyle paddingBottom (tabBarHeight + 2%).
     marginTop: hp('1.8%'),
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: hp('18%')
   },
   payLabel: { fontSize: wp('3.8%'), color: '#6B7378', fontWeight: '600' },
   payValue: { fontSize: wp('4%'), color: TEAL, fontWeight: '800' },
+
+  // ---- Order status timeline ----
+  // The gutter stretches to the row's height, so the connector between two
+  // dots grows with however much text the step carries.
+  tlRow: { flexDirection: 'row' },
+  tlGutter: { width: wp('7%'), alignItems: 'center' },
+  tlDot: {
+    width: wp('5%'),
+    height: wp('5%'),
+    borderRadius: wp('2.5%'),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: hp('0.3%'),
+  },
+  tlDotDone: { backgroundColor: TEAL },
+  tlDotPending: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.6,
+    borderColor: '#D5DDE2',
+  },
+  tlTick: {
+    color: '#FFFFFF',
+    fontSize: wp('2.9%'),
+    fontWeight: '800',
+    lineHeight: wp('3.6%'),
+  },
+  tlLine: { flex: 1, width: 2, marginVertical: 2, minHeight: hp('2.2%') },
+  tlLineDone: { backgroundColor: TEAL },
+  tlLinePending: { backgroundColor: '#E2E8EC' },
+  tlBody: { flex: 1, paddingLeft: wp('1%'), paddingBottom: hp('2%') },
+  tlBodyLast: { paddingBottom: 0 },
+  tlLabel: { fontSize: wp('3.8%') },
+  tlLabelDone: { color: '#1A1A1A', fontWeight: '700' },
+  tlLabelPending: { color: '#9AA5B1', fontWeight: '600' },
+  tlAt: { fontSize: wp('3.2%'), color: '#6B7378', marginTop: hp('0.3%') },
+  tlTerminalNote: {
+    fontSize: wp('3.4%'),
+    color: '#E0583B',
+    marginTop: hp('1%'),
+    lineHeight: wp('5%'),
+  },
+
+  // ---- Delivery partner ----
+  dpRow: { flexDirection: 'row', alignItems: 'center' },
+  dpAvatar: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: wp('6%'),
+    backgroundColor: '#E6F4F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dpAvatarText: { fontSize: wp('5%'), fontWeight: '800', color: TEAL },
+  dpInfo: { flex: 1, marginLeft: wp('3%') },
+  dpName: { fontSize: wp('4%'), fontWeight: '700', color: '#1A1A1A' },
+  dpMeta: { fontSize: wp('3.3%'), color: '#6B7378', marginTop: hp('0.2%') },
+  dpCallBtn: {
+    paddingHorizontal: wp('4%'),
+    height: hp('4.6%'),
+    borderRadius: 12,
+    backgroundColor: TEAL,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dpCallText: { color: '#FFFFFF', fontWeight: '700', fontSize: wp('3.5%') },
+
+  // ---- Shipping details ----
+  shipName: { fontSize: wp('3.9%'), fontWeight: '700', color: '#1A1A1A' },
+  shipPhone: {
+    fontSize: wp('3.6%'),
+    color: '#49535A',
+    marginTop: hp('0.3%'),
+    marginBottom: hp('0.6%'),
+  },
+
+  // ---- Feedback ----
+  fbStars: { flexDirection: 'row', marginBottom: hp('1%') },
+  fbStar: { fontSize: wp('7%'), color: '#D5DDE2', marginRight: wp('1.5%') },
+  fbStarOn: { color: '#F5A524' },
+  fbInput: {
+    borderWidth: 1,
+    borderColor: '#E2E8EC',
+    borderRadius: 12,
+    padding: wp('3%'),
+    fontSize: wp('3.6%'),
+    color: '#1A1A1A',
+    minHeight: hp('9%'),
+    textAlignVertical: 'top',
+  },
+  fbSubmit: {
+    marginTop: hp('1.2%'),
+    height: hp('5.6%'),
+    borderRadius: 14,
+    backgroundColor: TEAL,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fbSubmitDisabled: { opacity: 0.5 },
+  fbSubmitText: { color: '#FFFFFF', fontWeight: '700', fontSize: wp('3.9%') },
 });

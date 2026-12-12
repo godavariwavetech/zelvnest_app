@@ -17,7 +17,9 @@ import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
-import { getSubscriptionTimeline, changeSubscription } from '../../api/subscription';
+import { getSubscriptionTimeline, getSubscriptionSlots, changeSubscription } from '../../api/subscription';
+import { DEFAULT_LOCATION_ID } from '../../api/config';
+import { LoadingState, ErrorState } from '../../components/DataState';
 
 const backIcon = require('../../assets/icons/back.png');
 const chevronDownIcon = require('../../assets/icons/chevronDown.png');
@@ -25,17 +27,25 @@ const bottleImage = require('../../assets/waterStore3.png');
 
 const TEAL = '#0E7C9D';
 
-// Tin catalogue (key sent to the backend, label shown, price per water type).
-const TIN_TYPES = [
-  { key: 'Normal', label: 'Normal Tin', prices: { 'Normal Water': 50, 'Cooling Water': 60 } },
-  { key: 'Premium', label: 'Premium Tin', prices: { 'Normal Water': 70, 'Cooling Water': 80 } },
-];
-const WATER_TYPES = ['Normal Water', 'Cooling Water'];
-// Backend accepts exactly these slot strings (hyphen, not en-dash).
-const SLOTS = [
-  { label: 'Morning', time: '10 AM – 11 AM', value: '10 AM - 11 AM' },
-  { label: 'Evening', time: '1 PM – 3 PM', value: '1 PM - 3 PM' },
-];
+// Tin types, water types and delivery slots all come from
+// /get_subscription_slots for this location. The helpers below are PRESENTATION
+// only — they turn a backend value into the label the design shows.
+const tinLabelOf = key => `${key} Tin`;
+const slotLabelOf = value => (/^\s*1\s*PM/i.test(String(value)) ? 'Evening' : 'Morning');
+// The design shows an en-dash; the backend expects the hyphen form it sent us.
+const slotTimeOf = value => String(value).replace(/\s*-\s*/, ' – ');
+
+// BACKEND GAP: /get_subscription_slots returns tin_types and water_types but no
+// per-(tin, water) price, and no other public_app route exposes one. This matrix
+// is the last piece of hardcoded business data in the subscription flow and is
+// submitted to /change_subscription as item_price. It must be replaced with a
+// backend-provided price before this screen can be called fully live — see the
+// integration report. Left in place because sending 0 would corrupt real
+// subscriptions.
+const TIN_PRICES = {
+  Normal: { 'Normal Water': 50, 'Cooling Water': 60 },
+  Premium: { 'Normal Water': 70, 'Cooling Water': 80 },
+};
 
 // Normalise an incoming tin/slot value to our keys.
 const tinKeyOf = tin => (String(tin || '').toLowerCase().includes('premium') ? 'Premium' : 'Normal');
@@ -52,6 +62,10 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
   const [timelineId, setTimelineId] = useState(null);
   const [freqOpen, setFreqOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Live option set from /get_subscription_slots. null = still loading.
+  const [options, setOptions] = useState(null);
+  const [optionsError, setOptionsError] = useState(false);
+  const [optionsKey, setOptionsKey] = useState(0);
 
   const subscriptionId = subscription?.id;
   const customerId = customer?.customer_id ?? subscription?.customer_id;
@@ -60,7 +74,6 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
   useEffect(() => {
     if (!visible) return undefined;
     setTinKey(tinKeyOf(subscription?.tinType));
-    setWaterType(WATER_TYPES.includes(subscription?.waterType) ? subscription.waterType : 'Normal Water');
     setSlotValue(slotValueOf(subscription?.deliverySlot));
     setFreqOpen(false);
 
@@ -78,8 +91,45 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
     };
   }, [visible, subscription]);
 
+  // Tin / water / slot choices for this location, from the backend.
+  useEffect(() => {
+    if (!visible) return undefined;
+    let cancelled = false;
+    setOptions(null);
+    setOptionsError(false);
+    getSubscriptionSlots(subscription?.location_id || DEFAULT_LOCATION_ID)
+      .then(cfg => {
+        if (cancelled) return;
+        if (!cfg) {
+          setOptionsError(true);
+          return;
+        }
+        setOptions(cfg);
+        // Keep the current subscription's water type when the backend still
+        // offers it, else take the first option it does offer.
+        setWaterType(prev =>
+          cfg.waterTypes.includes(subscription?.waterType)
+            ? subscription.waterType
+            : cfg.waterTypes.includes(prev)
+            ? prev
+            : cfg.waterTypes[0] || '',
+        );
+      })
+      .catch(e => {
+        console.log('[ChangeSubscription] getSubscriptionSlots error:', e.message);
+        if (!cancelled) setOptionsError(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, subscription, optionsKey]);
+
+  const tinTypes = options?.tinTypes || [];
+  const waterTypes = options?.waterTypes || [];
+  const slots = options?.slots || [];
+
   const selectedTimeline = timelines.find(t => t.id === timelineId);
-  const price = TIN_TYPES.find(t => t.key === tinKey)?.prices[waterType] ?? 0;
+  const price = TIN_PRICES[tinKey]?.[waterType] ?? 0;
 
   const handleUpdate = async () => {
     if (loading) return;
@@ -162,9 +212,18 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
             </Text>
           </View>
 
-          {/* Tin type */}
+          {/* Tin type — live /get_subscription_slots options. */}
           <Text style={styles.sectionTitle}>Update Tin Type</Text>
-          {TIN_TYPES.map(tin => {
+          {options === null && !optionsError && <LoadingState color={TEAL} />}
+          {optionsError && (
+            <ErrorState
+              message="Could not load subscription options."
+              onRetry={() => setOptionsKey(k => k + 1)}
+              color={TEAL}
+            />
+          )}
+          {tinTypes.map(tinKeyValue => {
+            const tin = { key: tinKeyValue, label: tinLabelOf(tinKeyValue) };
             const selected = tinKey === tin.key;
             return (
               <View key={tin.key} style={styles.tinCard}>
@@ -176,7 +235,7 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
                       {tin.key === 'Premium' && <Text style={styles.viewMore}>View More</Text>}
                     </View>
 
-                    {WATER_TYPES.map(w => {
+                    {waterTypes.map(w => {
                       const checked = selected && waterType === w;
                       return (
                         <TouchableOpacity
@@ -190,7 +249,7 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
                         >
                           <Checkbox checked={checked} />
                           <Text style={styles.waterLabel}>{w}</Text>
-                          <Text style={styles.waterPrice}>₹{tin.prices[w]}</Text>
+                          <Text style={styles.waterPrice}>₹{TIN_PRICES[tin.key]?.[w] ?? 0}</Text>
                         </TouchableOpacity>
                       );
                     })}
@@ -246,7 +305,12 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
           {/* Delivery slot */}
           <Text style={styles.sectionTitle}>Delivery Slot</Text>
           <View style={styles.slotRow}>
-            {SLOTS.map(s => {
+            {slots.map(slotRaw => {
+              const s = {
+                value: slotRaw,
+                label: slotLabelOf(slotRaw),
+                time: slotTimeOf(slotRaw),
+              };
               const active = slotValue === s.value;
               return (
                 <TouchableOpacity

@@ -18,6 +18,7 @@ import {
 } from 'react-native-responsive-screen';
 
 import DNOrderPlaced from '../DailyNeedsScreens/DNOrderPlaced';
+import DeliveryInstructionsCard from '../../components/DeliveryInstructionsCard';
 import { placeOrder } from '../../api/orders';
 import { getAddresses } from '../../api/address';
 import { USER_LAT, USER_LNG, DEFAULT_LOCATION_ID } from '../../api/config';
@@ -139,6 +140,9 @@ const FoodCart = ({
   const [addresses, setAddresses] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Optional note for the delivery partner, sent as
+  // order_lst_t.delivery_instructions and shown back on the order details page.
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -253,7 +257,7 @@ const FoodCart = ({
       payment_id: '',
       order_status: 0,
       order_instructions: '',
-      delivery_instructions: '',
+      delivery_instructions: deliveryInstructions.trim(),
       delivery_address:
         selectedAddress?.full_address || location?.location_name || 'Not specified',
       order_latitude: String(
@@ -278,6 +282,9 @@ const FoodCart = ({
     try {
       setPlacing(true);
       await placeOrder(payload);
+      // The note belonged to the order that just went out; the next one starts
+      // from a blank box.
+      setDeliveryInstructions('');
       // Clear cart immediately after successful order
       onPlaced && onPlaced();
       setOrderPlaced(true);
@@ -360,6 +367,17 @@ const FoodCart = ({
                   'Add a delivery address in your profile'}
               </Text>
             </View>
+          )}
+
+          {/* Delivery instructions — optional note for the delivery partner,
+              stored on the order as delivery_instructions. */}
+          {hasItems && (
+            <DeliveryInstructionsCard
+              value={deliveryInstructions}
+              onChange={setDeliveryInstructions}
+              color={ORANGE}
+              style={styles.instructionsCard}
+            />
           )}
 
           {/* Billing */}
@@ -558,6 +576,14 @@ const styles = StyleSheet.create({
   },
   addressLabel: { fontSize: wp('3%'), fontWeight: '600', color: '#9A9A9A' },
   addressText: { fontSize: wp('3.6%'), fontWeight: '600', color: '#1A1A1A', marginTop: 3 },
+
+  // The shared instructions card ships with the daily-needs radius/shadow; the
+  // food cart uses flatter cards, so soften it to match the rest of this screen.
+  instructionsCard: {
+    borderRadius: 14,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
 
   // Billing
   billRow: {

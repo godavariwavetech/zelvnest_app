@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 import { useLanguage } from '../context/LanguageContext';
+import { getProfile } from '../api/profile';
 
 // Teal theme (matches the Daily Needs palette used across the app).
 const TEAL = '#0E7C9D';
@@ -31,6 +32,7 @@ const MENU = [
   { key: 'subscription', label: 'My Subscription', image: require('../assets/profileIcons/mySubsIcon.png') },
   { key: 'address', label: 'Address', image: require('../assets/profileIcons/location.png')},
   { key: 'wishlist', label: 'Wishlist', image: require('../assets/profileIcons/wishlist.png') },
+  { key: 'notifications', label: 'Notifications', image: require('../assets/profileIcons/settings.png') },
   { key: 'help', label: 'Help & Support', image: require('../assets/profileIcons/customerCare.png') },
   { key: 'about', label: 'About Us', image: require('../assets/profileIcons/aboutUs.png') },
   { key: 'terms', label: 'Terms & Conditions', image: require('../assets/profileIcons/terms.png') },
@@ -71,15 +73,60 @@ const MenuRow = ({ item, onPress, t }) => (
  * @param {object}   props
  * @param {string}   [props.name]   Display name shown under the avatar.
  * @param {string}   [props.phone]  Phone number shown under the name.
+ * @param {object}   [props.customer] Signed-in customer, used to re-read the
+ *   saved name from the server.
  * @param {function} [props.onSelect] Called with a menu key when a row is tapped.
+ * @param {function} [props.onBack]   Called when the header back arrow is tapped.
+ * @param {function} [props.onCustomerUpdate] Called with the fields this screen
+ *   refreshed, so the rest of the app picks up the same values.
  */
-const Profile = ({ name, phone, onSelect, onBack }) => {
+const Profile = ({ name, phone, customer, onSelect, onBack, onCustomerUpdate }) => {
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
+  const customerId = customer?.customer_id ?? customer?.id;
+
+  // `name` comes from the session snapshot, which can predate the name actually
+  // being saved (it is written at first login, or edited from another device).
+  // Re-read the row so the header never shows "Complete your profile" for a
+  // customer who does have a name on file.
+  const [serverProfile, setServerProfile] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!customerId) return undefined;
+    getProfile(customerId)
+      .then(row => {
+        if (cancelled || !row) return;
+        setServerProfile(row);
+      })
+      .catch(e => console.log('[PROFILE] getProfile error:', e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [customerId]);
+
+  // Push a name we learned here back up, so the Profile menu and anything else
+  // reading the session agree without needing a restart. Reported once per
+  // value: the parent's handler is usually an inline arrow, so without the ref
+  // this effect would re-run (harmlessly, but needlessly) on every render.
+  const reportedName = useRef(null);
+  useEffect(() => {
+    const serverName = String(serverProfile?.customer_name || '').trim();
+    if (!serverName) return;
+    if (serverName === String(name || '').trim()) return;
+    if (reportedName.current === serverName) return;
+    reportedName.current = serverName;
+    onCustomerUpdate?.({ customer_name: serverName });
+  }, [serverProfile, name, onCustomerUpdate]);
+
+  const displayName =
+    String(serverProfile?.customer_name || '').trim() || String(name || '').trim();
+  const displayPhone =
+    String(phone || '').trim() || String(serverProfile?.customer_mobile_number || '').trim();
 
   // A new user hasn't filled their profile yet, so there's no saved name. Show a
   // "Complete your profile" prompt instead that deep-links to My Account.
-  const profileComplete = !!(name && name.trim());
+  const profileComplete = !!displayName;
 
   const handleBack = useCallback(() => {
     if (onBack) {
@@ -121,7 +168,7 @@ const Profile = ({ name, phone, onSelect, onBack }) => {
         </LinearGradient>
 
         {profileComplete ? (
-          <Text style={styles.name}>{name}</Text>
+          <Text style={styles.name}>{displayName}</Text>
         ) : (
           <TouchableOpacity
             style={styles.completeRow}
@@ -133,7 +180,7 @@ const Profile = ({ name, phone, onSelect, onBack }) => {
             <Image source={editIcon} style={styles.pencil} resizeMode="contain" />
           </TouchableOpacity>
         )}
-        <Text style={styles.phone}>{phone}</Text>
+        <Text style={styles.phone}>{displayPhone}</Text>
       </LinearGradient>
 
       {/* Scrollable menu list */}

@@ -148,3 +148,37 @@ export async function getSubscriptionHistory(customerId, id) {
 
   return Array.isArray(data?.data) ? data.data : [];
 }
+
+// POST /get_subscription_slots
+//   body: { location_id }
+//   Source (public_mainCtrl.get_subscription_slotsCtrl): the subscription option
+//   set configured for this location.
+//   -> { status: 200, data: { slots: ['10 AM - 11 AM', ...], tin_types: ['Normal', ...],
+//        water_types: ['Normal Water', ...], max_pause_days, pause_min_days_before,
+//        change_allowed_once_per, book_in_advance_hours } }
+// NOTE: `data` here is an OBJECT, not an array (unlike the other calls in this
+// file). Returns null when the backend sends nothing usable, so callers can
+// show an error state rather than substituting their own option lists.
+export async function getSubscriptionSlots(locationId) {
+  const payload = { location_id: locationId };
+  console.log('[SUBSCRIPTION] getSubscriptionSlots -> request', payload);
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.getSubscriptionSlots}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  console.log('[SUBSCRIPTION] getSubscriptionSlots -> response', data);
+
+  const cfg = data?.data;
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null;
+  return {
+    slots: Array.isArray(cfg.slots) ? cfg.slots : [],
+    tinTypes: Array.isArray(cfg.tin_types) ? cfg.tin_types : [],
+    waterTypes: Array.isArray(cfg.water_types) ? cfg.water_types : [],
+    maxPauseDays: Number(cfg.max_pause_days) || 0,
+    pauseMinDaysBefore: Number(cfg.pause_min_days_before) || 0,
+    changeAllowedOncePer: cfg.change_allowed_once_per || '',
+    bookInAdvanceHours: Number(cfg.book_in_advance_hours) || 0,
+  };
+}

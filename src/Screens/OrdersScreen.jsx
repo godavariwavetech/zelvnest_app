@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   StatusBar,
+  Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
@@ -17,9 +18,12 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
-import { getOrderList, getOrderDetails } from '../api/orders';
+import { getOrderList, getOrderDetails, cancelOrder } from '../api/orders';
 import { resolveBannerImageUrl } from '../api/config';
 import DailyEssentailsOrderDetails from './DailyNeedsScreens/DailyEssentailsOrderDetails';
+import CancelOrderModal from '../components/CancelOrderModal';
+import { useBottomTabBarHeight } from '../components/BottomTabBar';
+import { statusLabel, isCancellable } from '../utils/orderStatus';
 import useHardwareBack from '../hooks/useHardwareBack';
 
 const shopFallback = require('../assets/multiShop.png');
@@ -37,15 +41,7 @@ const CATEGORY_META = {
 const categoryMeta = o =>
   CATEGORY_META[Number(o.category_id)] || { label: 'Order', color: '#6A6A6A', bg: '#ECECEC' };
 
-// Derive a readable status without relying on exact numeric codes.
-const statusLabel = o => {
-  if (o.order_deliverd_date_time) return 'Delivered';
-  if (Number(o.order_status) === 5 || o.order_cancel_msg) return 'Cancelled';
-  if (o.accept_order_date_time) return 'Accepted';
-  return 'Placed';
-};
-
-const OrderCard = ({ order, onPress }) => {
+const OrderCard = ({ order, onPress, onCancel }) => {
   const [imgError, setImgError] = useState(false);
   const [isMultiShop, setIsMultiShop] = useState(false);
   const [hasMultipleCategories, setHasMultipleCategories] = useState(false);
@@ -74,9 +70,10 @@ const OrderCard = ({ order, onPress }) => {
 
   const uri = !isMultiShop && resolveBannerImageUrl(order.shop_image);
   const source = uri && !imgError ? { uri } : shopFallback;
-  const status = statusLabel(order);
-  const cancelled = status === 'Cancelled';
-  const delivered = status === 'Delivered';
+const status = statusLabel(order);
+const cancelled = status === 'Cancelled';
+const rejected = status === 'Rejected';
+const delivered = status === 'Delivered';
   const cat = categoryMeta(order);
   const displayName = isMultiShop ? 'Multi-Shop Order' : (order.shop_name || 'Order');
 
@@ -106,14 +103,20 @@ const OrderCard = ({ order, onPress }) => {
         <View
           style={[
             styles.badge,
-            delivered ? styles.badgeDelivered : cancelled ? styles.badgeCancelled : styles.badgeActive,
-          ]}
+delivered
+  ? styles.badgeDelivered
+  : cancelled || rejected
+    ? styles.badgeCancelled
+    : styles.badgeActive,          ]}
         >
           <Text
             style={[
               styles.badgeText,
-              delivered ? styles.badgeTextDelivered : cancelled ? styles.badgeTextCancelled : styles.badgeTextActive,
-            ]}
+delivered
+  ? styles.badgeTextDelivered
+  : cancelled || rejected
+    ? styles.badgeTextCancelled
+    : styles.badgeTextActive,            ]}
           >
             {status}
           </Text>
@@ -128,6 +131,18 @@ const OrderCard = ({ order, onPress }) => {
         </Text>
         <Text style={styles.total}>₹{order.grand_total}</Text>
       </View>
+
+      {/* Cancel straight from the list while the store has not accepted the
+          order yet — the same window the details screen offers. */}
+      {isCancellable(order) && (
+        <TouchableOpacity
+          style={styles.cancelBtn}
+          activeOpacity={0.8}
+          onPress={onCancel}
+        >
+          <Text style={styles.cancelBtnText}>Cancel Order</Text>
+        </TouchableOpacity>
+      )}
     </TouchableOpacity>
   );
 };
@@ -136,11 +151,17 @@ const OrderCard = ({ order, onPress }) => {
 // "Track order" right after placing an order). onFocusHandled clears it.
 const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled }) => {
   const insets = useSafeAreaInsets();
+  // The BottomTabBar floats over this screen, so the list must end above it or
+  // the last card's Cancel Order button is unreachable.
+  const tabBarHeight = useBottomTabBarHeight();
   const [orders, setOrders] = useState(null); // null = loading
   // The order whose details are open (null = the list). Tapping a card sets it.
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
-  const customerId = customer?.customer_id;
+  // The order the cancel sheet is confirming (null = sheet closed).
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
+  const customerId = customer?.customer_id ?? customer?.id;
 
   const loadOrders = React.useCallback(async () => {
     if (!customerId) {
@@ -166,6 +187,33 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
     loadOrders();
   };
 
+  // Cancel from the list. The backend only lets this through while the order is
+  // still at "placed" (order_status 0); once the store accepts it, it answers
+  // "already accepted" instead, and reloading the list surfaces the new status.
+  const handleCancel = async reason => {
+    const target = cancelTarget;
+    if (!target?.id || cancelling) return;
+    try {
+      setCancelling(true);
+      const res = await cancelOrder({ orderId: target.id, customerId, reason });
+      setCancelTarget(null);
+      if (res.cancelled) {
+        Alert.alert('Order cancelled', `Order #${target.order_id} has been cancelled.`);
+      } else {
+        Alert.alert(
+          'Too late to cancel',
+          'The store has already accepted this order, so it can no longer be cancelled. Please contact support if you still need help.',
+        );
+      }
+      loadOrders();
+    } catch (e) {
+      console.log('[OrdersScreen] cancelOrder error:', e.message);
+      Alert.alert('Could not cancel', 'Something went wrong cancelling your order. Please try again.');
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   // Jump straight into the just-placed order once the list has it.
   useEffect(() => {
     if (focusOrderId == null || !orders) return;
@@ -185,7 +233,10 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
     return (
       <DailyEssentailsOrderDetails
         order={selectedOrder}
+        customer={customer}
         onBack={() => setSelectedOrder(null)}
+        // Pull the fresh row so the list behind shows the new status.
+        onCancelled={loadOrders}
       />
     );
   }
@@ -218,17 +269,32 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
       ) : (
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarHeight + hp('2%') }]}
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
           {orders.length === 0 ? (
             <View style={styles.center}><Text style={styles.emptyText}>You have no orders yet.</Text></View>
           ) : orders.map(order => (
-            <OrderCard key={order.id} order={order} onPress={() => setSelectedOrder(order)} />
+            <OrderCard
+              key={order.id}
+              order={order}
+              onPress={() => setSelectedOrder(order)}
+              onCancel={() => setCancelTarget(order)}
+            />
           ))}
         </ScrollView>
       )}
+
+      <CancelOrderModal
+        visible={!!cancelTarget}
+        order={cancelTarget}
+        busy={cancelling}
+        onConfirm={handleCancel}
+        onClose={() => {
+          if (!cancelling) setCancelTarget(null);
+        }}
+      />
     </View>
   );
 };
@@ -266,7 +332,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: wp('4%'),
     paddingTop: hp('1.8%'),
-    paddingBottom: hp('4%'),
+    // paddingBottom is applied inline from useBottomTabBarHeight().
   },
 
   card: {
@@ -350,5 +416,22 @@ const styles = StyleSheet.create({
     fontSize: wp('4.2%'),
     fontWeight: '800',
     color: '#1A1A1A',
+  },
+
+  // Cancel action on a still-cancellable card.
+  cancelBtn: {
+    marginTop: hp('1.4%'),
+    height: hp('4.6%'),
+    borderRadius: 12,
+    borderWidth: 1.2,
+    borderColor: '#F0C4BA',
+    backgroundColor: '#FFF5F3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBtnText: {
+    fontSize: wp('3.5%'),
+    fontWeight: '700',
+    color: '#E0583B',
   },
 });
