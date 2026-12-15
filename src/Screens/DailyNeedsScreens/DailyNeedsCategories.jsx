@@ -26,7 +26,13 @@ import { getItemsList, getShopListFull } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
-import { isItemUnavailable, UNAVAILABLE_LABEL, buildShopStatusMap } from '../../utils/availability';
+import {
+  isItemUnavailable,
+  isVariantAvailable,
+  UNAVAILABLE_LABEL,
+  buildShopStatusMap,
+} from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 const heartIcon = require('../../assets/icons/heart.png');
 const filterIcon = require('../../assets/icons/Filter.png');
@@ -147,15 +153,11 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
           </View>
         )}
 
-        {!isInactiveShop && itemUnavailable && (
+        {/* One label whatever the reason (shop or product), per the backend's
+            availability_status. */}
+        {blocked && (
           <View style={styles.shopClosedBadge}>
             <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
-          </View>
-        )}
-
-        {isInactiveShop && (
-          <View style={styles.shopClosedBadge}>
-            <Text style={styles.shopClosedText}>Shop Closed</Text>
           </View>
         )}
 
@@ -199,7 +201,7 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
               disabled={blocked}
             >
               <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
-                {isInactiveShop ? 'Closed' : itemUnavailable ? 'N/A' : 'ADD'}
+                {blocked ? 'N/A' : 'ADD'}
               </Text>
             </TouchableOpacity>
           )}
@@ -255,6 +257,9 @@ const GroceryProductsScreen = ({
   const [detailProduct, setDetailProduct] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Silent reload every minute (and on returning to the app) so availability
+  // that changes while this screen is open is picked up from the backend.
+  useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
   const refreshPending = useRef(0);
   const finishRefresh = useCallback(() => {
     if (refreshPending.current > 0) {
@@ -538,18 +543,25 @@ const GroceryProductsScreen = ({
                 <ScrollView style={styles.variantList}>
                   {pickerProduct.quantities.map(q => {
                     const selected = pickerVariant?.id === q.id;
+                    // Sizes that are switched off / outside their window stay
+                    // visible but cannot be picked.
+                    const sizeAvailable = isVariantAvailable(q);
                     return (
                       <TouchableOpacity
                         key={q.id}
-                        style={[styles.variantOption, selected && styles.variantOptionSelected]}
-                        activeOpacity={0.8}
+                        style={[styles.variantOption, selected && styles.variantOptionSelected, !sizeAvailable && styles.variantOptionDisabled]}
+                        activeOpacity={sizeAvailable ? 0.8 : 1}
+                        disabled={!sizeAvailable}
                         onPress={() => setPickerVariant(q)}
                       >
                         <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
                           {selected && <Text style={styles.variantRadioTick}>✓</Text>}
                         </View>
                         <View style={styles.variantInfo}>
-                          <Text style={styles.variantMeasure}>{q.measurement_type}</Text>
+                          <Text style={styles.variantMeasure}>
+                            {q.measurement_type}
+                            {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                          </Text>
                           {Number(q.discount_percentage) > 0 && (
                             <View style={styles.variantPriceRow}>
                               <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
@@ -1006,6 +1018,7 @@ const styles = StyleSheet.create({
     borderColor: '#EEEEEE',
     marginBottom: 10,
   },
+  variantOptionDisabled: { opacity: 0.45 },
   variantOptionSelected: {
     borderColor: TEAL,
     backgroundColor: '#E9F6FA',

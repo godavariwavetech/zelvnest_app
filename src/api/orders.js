@@ -74,7 +74,15 @@ export async function placeOrder(payload) {
   console.log('[ORDERS] placeOrder -> response', data);
 
   if (data?.status !== 200) {
-    throw new Error(data?.message || 'Order could not be placed');
+    const err = new Error(data?.message || 'Order could not be placed');
+    // 409 = the server's availability check rejected one or more lines
+    // (switched off, outside its time window, or its shop is closed).
+    // data.unavailable_items: [{ item_name, reason: 'unavailable' | 'shop_closed' | 'not_found' | 'empty' }]
+    if (data?.status === 409) {
+      err.unavailable = true;
+      err.items = Array.isArray(data.unavailable_items) ? data.unavailable_items : [];
+    }
+    throw err;
   }
   return data;
 }

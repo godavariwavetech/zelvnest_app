@@ -24,6 +24,7 @@ import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import AnimatedSearchInput from '../../components/AnimatedSearchInput';
+import { isShopClosed } from '../../utils/availability';
 
 // Leading icon on the "All" chip of the Explore Shops filter row.
 const filterIcon = require('../../assets/icons/Filter.png');
@@ -79,7 +80,7 @@ const SubCategoryCard = ({ item, onPress }) => {
 
 const RestaurantCard = ({ item, onPress }) => {
   const [imgError, setImgError] = useState(false);
-  const isClosed = String(item.shop?.shop_active_status).trim() === '1';
+  const isClosed = isShopClosed(item.shop);
   // Fall back to the bundled shop image when the remote one is empty or broken.
   const source = item.image && !imgError ? item.image : shopFallback;
   return (
@@ -130,7 +131,7 @@ const RestaurantCard = ({ item, onPress }) => {
 
 const ShopRow = ({ item, onPress }) => {
   const [imgError, setImgError] = useState(false);
-  const isClosed = String(item.shop?.shop_active_status).trim() === '1';
+  const isClosed = isShopClosed(item.shop);
   // Fall back to the bundled shop image when the remote one is empty or broken.
   const source = item.image && !imgError ? item.image : shopFallback;
   return (

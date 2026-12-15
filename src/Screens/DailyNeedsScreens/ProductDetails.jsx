@@ -14,6 +14,12 @@ import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import CartBar from '../../components/CartBar';
 import { cartKeyOf, qtyOf, findCartKey } from '../../utils/groceryCart';
 import {
+  isItemUnavailable,
+  isVariantAvailable,
+  firstAvailableVariant,
+  UNAVAILABLE_LABEL,
+} from '../../utils/availability';
+import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
@@ -64,7 +70,7 @@ const RelatedCard = ({ item, qty = 0, onAdd, onDec, onPress, wishlistSource = {}
               <Text style={styles.relStepSign}>−</Text>
             </TouchableOpacity>
             <Text style={styles.relStepQty}>{qty}</Text>
-            <TouchableOpacity style={styles.relStepBtn} activeOpacity={0.7} onPress={(e) => {
+            <TouchableOpacity style={styles.relStepBtn} activeOpacity={0.7} disabled={isItemUnavailable(item)} onPress={(e) => {
               e.stopPropagation();
               onAdd && onAdd(item);
             }}>
@@ -72,7 +78,11 @@ const RelatedCard = ({ item, qty = 0, onAdd, onDec, onPress, wishlistSource = {}
             </TouchableOpacity>
           </View>
         ) : (
-          <TouchableOpacity style={styles.relAddBtn} activeOpacity={0.8} onPress={(e) => {
+          <TouchableOpacity
+            style={[styles.relAddBtn, isItemUnavailable(item) && styles.addToCartBtnDisabled]}
+            activeOpacity={0.8}
+            disabled={isItemUnavailable(item)}
+            onPress={(e) => {
               e.stopPropagation();
               onAdd && onAdd(item);
             }}>
@@ -114,7 +124,7 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
     // Open on the size that's already in the cart (if any), so the stepper shows
     // the added quantity and the right chip is highlighted; else the first size.
     const inCart = variants.find(v => (cart[cartKeyOf(product, v)]?.qty || 0) > 0);
-    setSelectedVariant(inCart || variants[0]);
+    setSelectedVariant(inCart || firstAvailableVariant(product) || variants[0]);
     // Reset the selection whenever a different product opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
@@ -134,10 +144,15 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
   const activeSize = selectedVariant ? selectedVariant.measurement_type : product.sub;
   const variantKey = cartKeyOf(product, hasVariants ? selectedVariant : null);
   const productQty = qtyByKey(variantKey);
+  // The chosen size (or the product) is switched off / outside its window.
+  const selectionUnavailable = hasVariants
+    ? !selectedVariant || !isVariantAvailable(selectedVariant)
+    : isItemUnavailable(product);
+  const addBlocked = isShopInactive || selectionUnavailable;
 
   // Add / remove the currently selected variant (or the plain product).
   const handleAdd = () => {
-    if (isShopInactive) return; // Don't add if shop is closed
+    if (addBlocked) return; // shop closed or selection unavailable
     if (hasVariants && selectedVariant) onAddVariant && onAddVariant(product, selectedVariant);
     else onAdd && onAdd(product);
   };
@@ -161,7 +176,7 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
 
             {isShopInactive && (
               <View style={styles.shopClosedOverlay}>
-                <Text style={styles.shopClosedOverlayText}>Shop Closed</Text>
+                <Text style={styles.shopClosedOverlayText}>{UNAVAILABLE_LABEL}</Text>
               </View>
             )}
 
@@ -202,15 +217,19 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
             <View style={styles.variantChips}>
               {variants.map(q => {
                 const selected = selectedVariant?.id === q.id;
+                const available = isVariantAvailable(q);
                 return (
                   <TouchableOpacity
                     key={q.id}
-                    style={[styles.variantChip, selected && styles.variantChipSelected]}
+                    style={[styles.variantChip, selected && styles.variantChipSelected, !available && styles.variantChipDisabled]}
                     activeOpacity={0.8}
+                    // Sizes that are switched off / outside their window can't be picked.
+                    disabled={!available}
                     onPress={() => setSelectedVariant(q)}
                   >
                     <Text style={[styles.variantChipText, selected && styles.variantChipTextSelected]}>
                       {q.measurement_type}
+                      {!available ? ` · ${UNAVAILABLE_LABEL}` : ''}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -275,19 +294,19 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
                 <Text style={[styles.bottomStepSign, isShopInactive && styles.bottomStepSignDisabled]}>−</Text>
               </TouchableOpacity>
               <Text style={[styles.bottomStepQty, isShopInactive && styles.bottomStepQtyDisabled]}>{productQty}</Text>
-              <TouchableOpacity style={styles.bottomStepBtn} activeOpacity={0.8} onPress={handleAdd} disabled={isShopInactive}>
-                <Text style={[styles.bottomStepSign, isShopInactive && styles.bottomStepSignDisabled]}>＋</Text>
+              <TouchableOpacity style={styles.bottomStepBtn} activeOpacity={0.8} onPress={handleAdd} disabled={addBlocked}>
+                <Text style={[styles.bottomStepSign, addBlocked && styles.bottomStepSignDisabled]}>＋</Text>
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity 
-              style={[styles.addToCartBtn, isShopInactive && styles.addToCartBtnDisabled]} 
-              activeOpacity={isShopInactive ? 0.5 : 0.9} 
+            <TouchableOpacity
+              style={[styles.addToCartBtn, addBlocked && styles.addToCartBtnDisabled]}
+              activeOpacity={addBlocked ? 0.5 : 0.9}
               onPress={handleAdd}
-              disabled={isShopInactive}
+              disabled={addBlocked}
             >
-              <Text style={[styles.addToCartText, isShopInactive && styles.addToCartTextDisabled]}>
-                {isShopInactive ? 'Closed' : 'Add to cart'}
+              <Text style={[styles.addToCartText, addBlocked && styles.addToCartTextDisabled]}>
+                {addBlocked ? UNAVAILABLE_LABEL : 'Add to cart'}
               </Text>
             </TouchableOpacity>
           )}
@@ -687,6 +706,7 @@ const styles = StyleSheet.create({
   addToCartBtnDisabled: {
     backgroundColor: '#CCCCCC',
   },
+  variantChipDisabled: { opacity: 0.45 },
   addToCartText: {
     color: '#FFFFFF',
     fontSize: 16,

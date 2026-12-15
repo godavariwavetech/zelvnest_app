@@ -25,7 +25,8 @@ import MeatDetails from './MeatDetails';
 import { getItemsList } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
-import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
+import { isItemUnavailable, isShopClosed, isShopOpen, UNAVAILABLE_LABEL } from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -178,6 +179,9 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
   const [activeFilter, setActiveFilter] = useState('All');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Silent reload every minute (and on returning to the app) so availability
+  // that changes while this screen is open is picked up from the backend.
+  useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
   const [shopRating, setShopRating] = useState(4);
   const [isShopInactive, setIsShopInactive] = useState(false);
 
@@ -200,79 +204,10 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
   useEffect(() => {
     if (!shop) return;
     
-    // Check if shop is explicitly marked inactive
-    let status = !(shop.shop_active_status === 1 || shop.shop_active_status === '1');
-    let currentTimeForLog = 'not compared';
-    
-    // If marked active, check operating hours
-    if (status) {
-      const now = new Date();
-      const currentTimeHours = now.getHours();
-      const currentTimeMinutes = now.getMinutes();
-      const currentTime = currentTimeHours * 60 + currentTimeMinutes;
-      currentTimeForLog = `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`;
-      
-      let isWithinOperatingHours = false;
-      const timeSlots = [];
-      
-      if (shop.shop_open_time_1 && shop.shop_close_time_1) {
-        timeSlots.push({ open: shop.shop_open_time_1, close: shop.shop_close_time_1 });
-      }
-      if (shop.shop_open_time_2 && shop.shop_close_time_2) {
-        timeSlots.push({ open: shop.shop_open_time_2, close: shop.shop_close_time_2 });
-      }
-      if (shop.shop_open_time && shop.shop_close_time) {
-        timeSlots.push({ open: shop.shop_open_time, close: shop.shop_close_time });
-      }
-      
-      if (timeSlots.length > 0) {
-        timeSlots.forEach(slot => {
-          try {
-            const timeParts = String(slot.open).split(':');
-            const openHour = parseInt(timeParts[0]) || 0;
-            const openMin = parseInt(timeParts[1]) || 0;
-            const openTimeMinutes = openHour * 60 + openMin;
-            
-            const closeTimeParts = String(slot.close).split(':');
-            const closeHour = parseInt(closeTimeParts[0]) || 0;
-            const closeMin = parseInt(closeTimeParts[1]) || 0;
-            const closeTimeMinutes = closeHour * 60 + closeMin;
-            
-            let isInThisSlot = false;
-            if (closeTimeMinutes > openTimeMinutes) {
-              isInThisSlot = currentTime >= openTimeMinutes && currentTime < closeTimeMinutes;
-            } else {
-              isInThisSlot = currentTime >= openTimeMinutes || currentTime < closeTimeMinutes;
-            }
-            
-            if (isInThisSlot) {
-              isWithinOperatingHours = true;
-            }
-          } catch (e) {
-            console.log('[MeatShopItems] Error parsing time slot:', e.message);
-          }
-        });
-        status = isWithinOperatingHours;
-      }
-    }
-    
-    console.log('[SHOP TIMING STATUS]', {
-      shopName: shop.shop_name || shop.name,
-      shopId: shop.shop_id,
-      openingTimes: {
-        slot1: shop.shop_open_time_1,
-        slot2: shop.shop_open_time_2,
-        default: shop.shop_open_time,
-      },
-      closingTimes: {
-        slot1: shop.shop_close_time_1,
-        slot2: shop.shop_close_time_2,
-        default: shop.shop_close_time,
-      },
-      currentTime: currentTimeForLog,
-      finalStatus: status ? 'OPEN' : 'CLOSING',
-    });
-    setIsShopInactive(!status);
+    // Open/closed comes from the backend (/getshoplist shop_active_status, computed
+    // on IST from the weekly holiday, the dashboard switch and both opening
+    // windows). It is not recalculated from the phone clock here.
+    setIsShopInactive(isShopClosed(shop));
   }, [shop]);
 
   useEffect(() => {
@@ -301,6 +236,12 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
           });
         }
         setItems(mappedItems);
+        // Each size carries its shop's current status: prefer it over the
+        // /getshoplist row this screen was opened with, which may be stale.
+        const variants = list.flatMap(it => (Array.isArray(it.quantities) ? it.quantities : []));
+        if (variants.some(v => v.shop_active_status != null)) {
+          setIsShopInactive(!variants.some(isShopOpen));
+        }
       })
       .catch(e => {
         console.log('[MeatShopItems] getItemsList error:', e.message);

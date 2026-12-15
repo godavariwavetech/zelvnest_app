@@ -19,6 +19,7 @@ import {
 
 import { getShopListFull } from '../../api/catalog';
 import FoodShopItems from './FoodShopItems';
+import { isShopClosed } from '../../utils/availability';
 
 const backIcon = require('../../assets/icons/back.png');
 const searchIcon = require('../../assets/icons/search.png');
@@ -63,7 +64,7 @@ const SubCategoryCard = ({ item, isSelected, onPress }) => {
 
 const RestaurantCard = ({ item, onPress }) => {
   const [imgError, setImgError] = useState(false);
-  const isClosed = String(item.shop_active_status).trim() === '1';
+  const isClosed = isShopClosed(item);
   
   // Safely get numeric values
   const rating = item.shop_rating ? Number(item.shop_rating).toFixed(1) : '4.5';

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -19,6 +19,7 @@ import {
 } from 'react-native-responsive-screen';
 
 import { getItemsList, getShopListFull } from '../../api/catalog';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 // import FoodCart from './FoodCart';  // COMMENTED: Food items now use DailyNeedsCart
 import FoodItemDetails from './FoodItemDetails';
 import DailyNeedsCart from '../DailyNeedsScreens/DailyNeedsCart';
@@ -27,6 +28,12 @@ import { useGroceryCart } from '../../context/CartContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
 import CartBar from '../../components/CartBar';
 import VegIndicator from '../../components/VegIndicator';
+import {
+  isItemUnavailable,
+  isVariantAvailable,
+  isShopClosed,
+  UNAVAILABLE_LABEL,
+} from '../../utils/availability';
 
 // Normalize a food item the SAME way addItemToCart stores it, so cart lookups
 // (which key off item_id, falling back to id) resolve to the same base key.
@@ -52,8 +59,11 @@ const filterMatches = (itemTag, filterName) => {
 };
 
 // Food item card displayed in grid
-const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncrement, onDecrement, cartEntry }) => {
+const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncrement, onDecrement, cartEntry, shopClosed = false }) => {
   const [imgError, setImgError] = useState(false);
+  // Every size switched off / outside its window, or the restaurant is closed:
+  // details stay visible, ordering stops.
+  const unavailable = shopClosed || isItemUnavailable(item);
 
   // Get first quantity as default
   const firstQuantity = item.quantities && item.quantities[0] ? item.quantities[0] : null;
@@ -117,6 +127,7 @@ const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncre
             </Text>
           </View>
         )}
+        {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
 
         {/* Price and ADD button */}
         <View style={styles.priceRow}>
@@ -160,8 +171,9 @@ const FoodItemCard = ({ item, onAddPress, onDetailsPress, cartCount = 0, onIncre
             </View>
           ) : (
             <TouchableOpacity
-              style={styles.addBtn}
-              activeOpacity={0.8}
+              style={[styles.addBtn, unavailable && styles.addBtnDisabled]}
+              activeOpacity={unavailable ? 1 : 0.8}
+              disabled={unavailable}
               onPress={() => onAddPress && onAddPress(item)}
             >
               <Text style={styles.addBtnText}>ADD</Text>
@@ -228,79 +240,10 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   useEffect(() => {
     if (!shop) return;
     
-    // Check if shop is explicitly marked inactive
-    let status = !(shop.shop_active_status === 1 || shop.shop_active_status === '1');
-    let currentTimeForLog = 'not compared';
-    
-    // If marked active, check operating hours
-    if (!status) {
-      const now = new Date();
-      const currentTimeHours = now.getHours();
-      const currentTimeMinutes = now.getMinutes();
-      const currentTime = currentTimeHours * 60 + currentTimeMinutes;
-      currentTimeForLog = `${currentTimeHours}:${String(currentTimeMinutes).padStart(2, '0')} (${currentTime} minutes)`;
-      
-      let isWithinOperatingHours = false;
-      const timeSlots = [];
-      
-      if (shop.shop_open_time_1 && shop.shop_close_time_1) {
-        timeSlots.push({ open: shop.shop_open_time_1, close: shop.shop_close_time_1 });
-      }
-      if (shop.shop_open_time_2 && shop.shop_close_time_2) {
-        timeSlots.push({ open: shop.shop_open_time_2, close: shop.shop_close_time_2 });
-      }
-      if (shop.shop_open_time && shop.shop_close_time) {
-        timeSlots.push({ open: shop.shop_open_time, close: shop.shop_close_time });
-      }
-      
-      if (timeSlots.length > 0) {
-        timeSlots.forEach(slot => {
-          try {
-            const timeParts = String(slot.open).split(':');
-            const openHour = parseInt(timeParts[0]) || 0;
-            const openMin = parseInt(timeParts[1]) || 0;
-            const openTimeMinutes = openHour * 60 + openMin;
-            
-            const closeTimeParts = String(slot.close).split(':');
-            const closeHour = parseInt(closeTimeParts[0]) || 0;
-            const closeMin = parseInt(closeTimeParts[1]) || 0;
-            const closeTimeMinutes = closeHour * 60 + closeMin;
-            
-            let isInThisSlot = false;
-            if (closeTimeMinutes > openTimeMinutes) {
-              isInThisSlot = currentTime >= openTimeMinutes && currentTime < closeTimeMinutes;
-            } else {
-              isInThisSlot = currentTime >= openTimeMinutes || currentTime < closeTimeMinutes;
-            }
-            
-            if (isInThisSlot) {
-              isWithinOperatingHours = true;
-            }
-          } catch (e) {
-            console.log('[FoodShopItems] Error parsing time slot:', e.message);
-          }
-        });
-        status = isWithinOperatingHours;
-      }
-    }
-    
-    console.log('[SHOP TIMING STATUS]', {
-      shopName: shop.shop_name || shop.name,
-      shopId: shop.shop_id,
-      openingTimes: {
-        slot1: shop.shop_open_time_1,
-        slot2: shop.shop_open_time_2,
-        default: shop.shop_open_time,
-      },
-      closingTimes: {
-        slot1: shop.shop_close_time_1,
-        slot2: shop.shop_close_time_2,
-        default: shop.shop_close_time,
-      },
-      currentTime: currentTimeForLog,
-      finalStatus: status ? 'OPEN' : 'CLOSING',
-    });
-    setIsShopInactive(!status);
+    // Open/closed comes from the backend (/getshoplist shop_active_status, computed
+    // on IST from the weekly holiday, the dashboard switch and both opening
+    // windows). It is not recalculated from the phone clock here.
+    setIsShopInactive(isShopClosed(shop));
   }, [shop]);
 
   // Fetch items from API
@@ -369,29 +312,46 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
     };
   }, [shop]);
 
+  // Fresh items (each size carries its backend availability) plus this shop's
+  // fresh /getshoplist row, so the open/closed flag the screen was opened with
+  // is replaced by the current one. Used by pull-to-refresh and by the periodic
+  // availability refresh.
+  const reloadFromBackend = useCallback(async () => {
+    if (!shop?.shop_items_tb_nm) return;
+    const [itemsList, { shops, filters }] = await Promise.all([
+      getItemsList(shop.shop_items_tb_nm, shop.shop_id),
+      getShopListFull({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID }),
+    ]);
+    setItems(itemsList);
+    const shopId = String(shop.shop_id);
+    const freshShop = (shops || []).find(s => String(s.shop_id ?? s.id) === shopId);
+    if (freshShop) setIsShopInactive(isShopClosed(freshShop));
+    const names = [];
+    (filters || []).forEach(f => {
+      const name = String(f.filter_name || '').trim();
+      if (!name) return;
+      if ((f.shopIds || []).some(id => String(id) === shopId) && !names.includes(name)) names.push(name);
+    });
+    setShopFilterNames(names);
+  }, [shop]);
+
   const onRefresh = async () => {
     if (refreshing || !shop?.shop_items_tb_nm) return;
     setRefreshing(true);
     try {
-      const [itemsList, { filters }] = await Promise.all([
-        getItemsList(shop.shop_items_tb_nm, shop.shop_id),
-        getShopListFull({ shopIds: 0, categoryId: FOOD_CATEGORY_ID, locationId: LOCATION_ID }),
-      ]);
-      setItems(itemsList);
-      const shopId = String(shop.shop_id);
-      const names = [];
-      (filters || []).forEach(f => {
-        const name = String(f.filter_name || '').trim();
-        if (!name) return;
-        if ((f.shopIds || []).some(id => String(id) === shopId) && !names.includes(name)) names.push(name);
-      });
-      setShopFilterNames(names);
+      await reloadFromBackend();
     } catch (e) {
       console.log('[FoodShopItems] refresh error:', e.message);
     } finally {
       setRefreshing(false);
     }
   };
+
+  // Silent reload every minute (and on returning to the app) so a shop or item
+  // that opens/closes while this screen is open is shown correctly.
+  useAvailabilityRefresh(!!shop, () => {
+    reloadFromBackend().catch(e => console.log('[FoodShopItems] availability refresh error:', e.message));
+  });
 
   // Category chips: this shop's filter_names from /getshoplist, with a fallback to
   // the items' distinct filter_one tags while the filters load / if none exist.
@@ -433,6 +393,9 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
     if (!item.quantities || item.quantities.length === 0) {
       return;
     }
+    // Closed restaurant or no orderable size: nothing to add (the card's ADD is
+    // already disabled; this also covers the details sheet's onAdd).
+    if (isShopInactive || isItemUnavailable(item)) return;
 
     // If only one quantity, add directly
     if (item.quantities.length === 1) {
@@ -448,6 +411,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   // Food items are marked with category: 'Food' and include shop info
   const addItemToCart = (item, quantity) => {
     if (!item || !quantity) return;
+    if (isShopInactive || !isVariantAvailable(quantity)) return;
 
     // Mark item as food and include shop info for grouping in cart
     const cartItem = {
@@ -644,6 +608,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
                 onIncrement={(key) => key && increment(key)}
                 onDecrement={(key) => key && decrement(key)}
                 cartEntry={cartEntry}
+                shopClosed={isShopInactive}
               />
             );
           }}
@@ -775,8 +740,11 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
                       style={[
                         styles.quantityOption,
                         selectedQuantity?.id === qty.id && styles.quantityOptionSelected,
+                        !isVariantAvailable(qty) && styles.quantityOptionDisabled,
                       ]}
                       activeOpacity={0.8}
+                      // A size that is switched off / outside its window cannot be picked.
+                      disabled={!isVariantAvailable(qty)}
                       onPress={() => setSelectedQuantity(qty)}
                     >
                       {/* Checkbox */}
@@ -795,6 +763,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
                       <View style={styles.quantityOptionContent}>
                         <Text style={styles.quantityOptionMeasurement}>
                           {qty.measurement_type}
+                          {!isVariantAvailable(qty) ? ` · ${UNAVAILABLE_LABEL}` : ''}
                         </Text>
                         <View style={styles.quantityOptionPrices}>
                           {qty.discount_percentage > 0 && (
@@ -1169,6 +1138,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFFFFF',
   },
+  // Not orderable right now (item off / outside its window, or restaurant closed).
+  addBtnDisabled: { backgroundColor: '#C9C9C9' },
+  unavailableTag: { fontSize: 11, fontWeight: '700', color: '#C2410C', marginTop: 2 },
+  quantityOptionDisabled: { opacity: 0.45 },
   qtyStepper: {
     flexDirection: 'row',
     alignItems: 'center',

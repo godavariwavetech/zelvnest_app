@@ -22,6 +22,7 @@ import {
 import WaterTins from './WaterTins';
 import DailyNeedsCart from './DailyNeedsCart';
 import { getShopList } from '../../api/catalog';
+import { isShopClosed } from '../../utils/availability';
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -60,7 +61,7 @@ const toStoreRow = s => ({
 });
 
 const StoreRow = ({ item, onPress }) => {
-  const isClosed = String(item.shop_active_status).trim() === '1';
+  const isClosed = isShopClosed(item);
   
   return (
     <TouchableOpacity 

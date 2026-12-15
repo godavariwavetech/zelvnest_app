@@ -25,6 +25,8 @@ import { getItemsList } from '../../api/catalog';
 import { getDeliverySlots } from '../../api/slots';
 import DeliveryFrequency from './DeliveryFrequency';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
+import { isItemUnavailable, isVariantAvailable, UNAVAILABLE_LABEL } from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 const backIcon = require('../../assets/icons/back.png');
 const tinImg = require('../../assets/waterStore3.png');
@@ -34,6 +36,8 @@ const TEAL = '#0E7C9D';
 const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin, source }) => {
   // Get quantities from API item
   const quantities = Array.isArray(item.quantities) ? item.quantities : [];
+  // No tin type can be ordered (switched off / outside its window, or shop closed).
+  const unavailable = isItemUnavailable(item);
   
   // Safely handle image
   let image = tinImg;
@@ -68,11 +72,14 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
           <View style={styles.filterListSection}>
             {quantities.map((qty, idx) => {
               const active = selectedQtyIndex === idx;
+              // A tin type that is unavailable stays visible but cannot be picked.
+              const typeAvailable = isVariantAvailable(qty);
               return (
                 <TouchableOpacity
                   key={idx}
-                  style={styles.filterCheckboxRow}
+                  style={[styles.filterCheckboxRow, !typeAvailable && styles.filterRowDisabled]}
                   activeOpacity={0.7}
+                  disabled={!typeAvailable}
                   onPress={() => onSelectQty(idx)}
                 >
                   <View style={[styles.checkbox, active && styles.checkboxActive]}>
@@ -94,11 +101,13 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
             })}
           </View>
         )}
+        {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
 
         {/* Bottom Section: Select/Selected Button */}
         <TouchableOpacity
-          style={[styles.tinBtn, tinSelected ? styles.tinBtnSelected : styles.tinBtnSelect]}
+          style={[styles.tinBtn, tinSelected ? styles.tinBtnSelected : styles.tinBtnSelect, unavailable && styles.filterRowDisabled]}
           activeOpacity={0.85}
+          disabled={unavailable}
           onPress={() => {
             // Check if a filter is selected
             if (selectedQtyIndex === null) {
@@ -132,6 +141,9 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Silent reload every minute (and on returning to the app) so availability
+  // that changes while this screen is open is picked up from the backend.
+  useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
   const refreshPending = useRef(0);
   const finishRefresh = useCallback(() => {
     if (refreshPending.current > 0) {
@@ -180,7 +192,9 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
     }
     
     let cancelled = false;
-    setLoading(true);
+    // Only the first load shows the spinner; refreshes (pull-down or the
+    // periodic availability refresh) update the tin in place.
+    if (refreshKey === 0) setLoading(true);
 
     const tableName = store?.shop_items_tb_nm;
     const shopId = store?.shop_id;
@@ -491,6 +505,9 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
                         deliverySlot: selectedSlot,
                         // Backend identifiers for /orderplaced (sub_orders_items_t).
                         item_id: selectedQuantity.id,
+                        // The chosen tin type, so the cart checks its backend
+                        // availability (availability_status) like every other line.
+                        quantities: [selectedQuantity],
                         item_image: selectedItem.item_image || '',
                         item_description: selectedItem.item_description || '',
                         category_id: selectedItem.category_id,
@@ -732,6 +749,8 @@ const styles = StyleSheet.create({
   filterListSection: {
     flex: 1,
   },
+  filterRowDisabled: { opacity: 0.45 },
+  unavailableTag: { fontSize: 12, fontWeight: '700', color: '#C2410C', marginBottom: 6 },
   filterCheckboxRow: {
     flexDirection: 'row',
     alignItems: 'center',

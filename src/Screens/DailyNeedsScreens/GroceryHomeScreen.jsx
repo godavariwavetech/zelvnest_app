@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -37,6 +37,7 @@ import {
   isVariantAvailable,
   UNAVAILABLE_LABEL,
 } from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 // "Explore Categories" source: the admin-managed master subcategory list from
 // sub_category_tbl for category_id 2 = "daily essentials" (via /getgrocerysubcategories);
@@ -303,6 +304,23 @@ const GroceryScreen = ({
   const [productsError, setProductsError] = useState(false);
   // Bumped by Retry to re-run the whole load.
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Silent reload of the product sections every minute and on returning to the
+  // app (no spinner; the full reload above stays for first load / retry), so a
+  // shop or product that opens or closes while this screen is open is shown
+  // with the backend's current availability.
+  const refreshShopItems = useCallback(() => {
+    getShopList({ shopIds: 0, categoryId: GROCERY_CATEGORY_ID, locationId: LOCATION_ID })
+      .then(shops => {
+        const shop =
+          shops.find(s => s.shop_name === GROCERY_SHOP_NAME) ||
+          shops.find(s => s.shop_items_tb_nm);
+        if (!shop) return undefined;
+        return getItemsList(shop.shop_items_tb_nm, shop.shop_id).then(items => setShopItems(items));
+      })
+      .catch(e => console.log('[GROCERY] availability refresh error:', e.message));
+  }, []);
+  useAvailabilityRefresh(!loading, refreshShopItems);
   const retryLoad = () => setReloadKey(k => k + 1);
 
   useEffect(() => {

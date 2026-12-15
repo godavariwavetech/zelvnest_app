@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CartBar from '../../components/CartBar';
+import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
 import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
@@ -34,6 +35,9 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
   // Check if product's shop is inactive
   const shopId = product ? String(product.shop_id || '0') : null;
   const isShopInactive = shopId && shopStatusMap[shopId] !== undefined ? !shopStatusMap[shopId].is_active : false;
+  // Switched off in the dashboard / outside its time window (or its shop is closed).
+  const itemUnavailable = !!product && isItemUnavailable(product);
+  const addBlocked = isShopInactive || itemUnavailable;
 
   // Sync qty with currentQty when modal becomes visible or product changes
   useEffect(() => {
@@ -51,7 +55,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
   const description = product?.description || product?.item_description || DEFAULT_DESC;
 
   const handleAdd = () => {
-    if (isShopInactive) return; // Don't add if shop is closed
+    if (addBlocked) return; // shop closed or item unavailable
     if (onAdd && product) {
       onAdd({
         ...product,
@@ -68,7 +72,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
   };
 
   const handleIncrease = () => {
-    if (isShopInactive) return; // Don't increase if shop is closed
+    if (addBlocked) return; // shop closed or item unavailable
     setQty(qty + 1);
     if (onAdd && product) {
       onAdd({
@@ -109,7 +113,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
 
             {isShopInactive && (
               <View style={styles.shopClosedOverlay}>
-                <Text style={styles.shopClosedOverlayText}>Shop Closed</Text>
+                <Text style={styles.shopClosedOverlayText}>{UNAVAILABLE_LABEL}</Text>
               </View>
             )}
 
@@ -170,13 +174,13 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
 
           {qty === 0 ? (
             <TouchableOpacity 
-              style={[styles.addBtn, isShopInactive && styles.addBtnDisabled]} 
-              activeOpacity={isShopInactive ? 0.5 : 0.9} 
+              style={[styles.addBtn, addBlocked && styles.addBtnDisabled]} 
+              activeOpacity={addBlocked ? 0.5 : 0.9} 
               onPress={handleAdd}
-              disabled={isShopInactive}
+              disabled={addBlocked}
             >
-              <Text style={[styles.addBtnText, isShopInactive && styles.addBtnTextDisabled]}>
-                {isShopInactive ? 'Closed' : 'Add to cart'}
+              <Text style={[styles.addBtnText, addBlocked && styles.addBtnTextDisabled]}>
+                {addBlocked ? UNAVAILABLE_LABEL : 'Add to cart'}
               </Text>
             </TouchableOpacity>
           ) : (
@@ -194,9 +198,9 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
                 style={styles.qtyBtn} 
                 activeOpacity={0.7} 
                 onPress={handleIncrease}
-                disabled={isShopInactive}
+                disabled={addBlocked}
               >
-                <Text style={[styles.qtySign, isShopInactive && styles.qtySignDisabled]}>＋</Text>
+                <Text style={[styles.qtySign, addBlocked && styles.qtySignDisabled]}>＋</Text>
               </TouchableOpacity>
             </View>
           )}

@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "248175862666",
+    "project_id": "zelvnest-585ee",
+    "storage_bucket": "zelvnest-585ee.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248175862666:android:5a831ff3d6564a8d231e73",
+        "android_client_info": {
+          "package_name": "com.zelvnest"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBz-TNdsm4o_7ZCeEf-06rhmopTjN0Qmc8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:248175862666:android:908b0b1d25639f58231e73",
+        "android_client_info": {
+          "package_name": "com.zelvnest.vendor"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBz-TNdsm4o_7ZCeEf-06rhmopTjN0Qmc8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

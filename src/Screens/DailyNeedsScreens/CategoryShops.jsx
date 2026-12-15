@@ -22,6 +22,7 @@ import { getShopListFull, getItemsList } from '../../api/catalog';
 import ShopItems from './ShopItems';
 import MeatShopItems from './MeatShopItems';
 import WaterTins from './WaterTins';
+import { isShopClosed } from '../../utils/availability';
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -55,7 +56,7 @@ const toShopRow = s => ({
 });
 
 const ShopRow = ({ item, onPress }) => {
-  const isClosed = String(item.shop_active_status).trim() === '1';
+  const isClosed = isShopClosed(item);
   
   return (
     <TouchableOpacity 

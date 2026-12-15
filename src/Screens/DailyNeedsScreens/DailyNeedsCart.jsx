@@ -153,13 +153,18 @@ const money = n => {
   })}`;
 };
 
-const Stepper = ({ qty, onInc, onDec }) => (
+const Stepper = ({ qty, onInc, onDec, incDisabled = false }) => (
   <View style={styles.stepper}>
     <TouchableOpacity style={styles.stepBtn} activeOpacity={0.7} onPress={onDec}>
       <Text style={styles.stepSign}>−</Text>
     </TouchableOpacity>
     <Text style={styles.stepQty}>{qty}</Text>
-    <TouchableOpacity style={styles.stepBtn} activeOpacity={0.7} onPress={onInc}>
+    <TouchableOpacity
+      style={[styles.stepBtn, incDisabled && styles.variantOptionDisabled]}
+      activeOpacity={0.7}
+      disabled={incDisabled}
+      onPress={onInc}
+    >
       <Text style={styles.stepSign}>+</Text>
     </TouchableOpacity>
   </View>
@@ -179,8 +184,10 @@ const CartItemRow = ({
   onInc,
   onDec,
   onRemove,
+  unavailable,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const isUnavailable = unavailable ?? isItemUnavailable(item);
   const offer = item.offer || (item.off ? 'Offer applied' : null);
   const delivery = item.delivery || 'Delivery in 2 days';
   const hasVariants = variants.length > 1;
@@ -237,17 +244,21 @@ const CartItemRow = ({
               <View style={styles.qtyDropdown}>
                 {variants.map(v => {
                   const active = String(v.id) === String(selectedVariantId);
+                  // A cart line cannot be switched to a size that is unavailable.
+                  const sizeAvailable = isVariantAvailable(v);
                   return (
                     <TouchableOpacity
                       key={v.id}
-                      style={[styles.qtyOption, active && styles.qtyOptionActive]}
+                      style={[styles.qtyOption, active && styles.qtyOptionActive, !sizeAvailable && styles.variantOptionDisabled]}
                       activeOpacity={0.7}
+                      disabled={!sizeAvailable}
                       onPress={() => onSelectVariant && onSelectVariant(v.id)}
                     >
                       <Text
                         style={[styles.qtyOptionText, active && styles.qtyOptionTextActive]}
                       >
                         {v.measurement_type} · ₹{v.selling_price}
+                        {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -267,7 +278,7 @@ const CartItemRow = ({
           <Text style={styles.itemPrice}>{money(unitPrice)}</Text>
           {unitMrp > unitPrice && <Text style={styles.itemMrp}>{money(unitMrp)}</Text>}
         </View>
-        {isItemUnavailable(item) ? (
+        {isUnavailable ? (
           <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>
         ) : (
           <Text style={styles.itemDelivery}>{delivery}</Text>
@@ -278,7 +289,8 @@ const CartItemRow = ({
         <TouchableOpacity style={styles.removeBtn} activeOpacity={0.7} onPress={onRemove}>
           <Text style={styles.removeX}>✕</Text>
         </TouchableOpacity>
-        <Stepper qty={qty} onInc={onInc} onDec={onDec} />
+        {/* An unavailable line can be reduced or removed, not increased. */}
+        <Stepper qty={qty} onInc={onInc} onDec={onDec} incDisabled={isUnavailable} />
       </View>
     </View>
   );
@@ -591,6 +603,13 @@ const DailyNeedsCart = ({
   };
   const measurementOf = item =>
     (activeVariantOf(item) || {}).measurement_type || item.quantity || quantityFor(item);
+  // A cart line is unavailable when the size it will be ordered in (the one its
+  // price comes from) is not orderable, or — for products without sizes — the
+  // product itself is not.
+  const lineUnavailable = item => {
+    const v = activeVariantOf(item);
+    return v ? !isVariantAvailable(v) : isItemUnavailable(item);
+  };
 
   // Which item's quantity dropdown is currently open (only one at a time).
   const [openQtyId, setOpenQtyId] = useState(null);
@@ -1007,11 +1026,12 @@ const DailyNeedsCart = ({
       return;
     }
 
-    // Last line of defence before the order is posted: a product can go
-    // inactive in its shop while it is already sitting in the cart (the backend
-    // recomputes active_status against the availability window on every fetch).
-    // Nothing is auto-removed — the customer is told which lines to drop.
-    const unavailableLines = entries.filter(e => isItemUnavailable(e.item));
+    // Check before the order is posted: the exact size on each line (or the
+    // product, for lines added without a size) must still be orderable and its
+    // shop open, as last loaded from the backend. Nothing is auto-removed — the
+    // customer is told which lines to drop. The server re-checks every line on
+    // /orderplaced, which also catches changes made after the data was loaded.
+    const unavailableLines = entries.filter(e => lineUnavailable(e.item));
     if (unavailableLines.length) {
       const names = unavailableLines
         .map(e => e.item?.name || e.item?.item_name || 'an item')
@@ -1032,7 +1052,10 @@ const DailyNeedsCart = ({
       return {
         item_name: it.name || it.item_name || '',
         item_image: it.item_image || '',
-        item_id: it.item_id || 0,
+        // The item row id (the chosen size's quantities[].id), which the server
+        // uses to re-check availability. Grouped products carry no top-level
+        // item_id, so this used to be sent as 0.
+        item_id: activeVariantOf(it)?.id || it.item_id || 0,
         category_id: it.category_id || GROCERY_CATEGORY_ID,
         sub_category_id: it.sub_category_id || 0,
         category_name: it.category_name || 'daily essentials',
@@ -1044,7 +1067,9 @@ const DailyNeedsCart = ({
         filter_name: measurementOf(it) || '',
         item_description: it.item_description || '',
         saving_price: Math.max(0, unitMrp - unit) * e.qty,
-        shop_id: Number(it.shop_id) || shopId,
+        // The chosen size's own shop (a product group can mix shops when it
+        // was listed with shop_id 0), else the product's.
+        shop_id: Number(activeVariantOf(it)?.shop_id) || Number(it.shop_id) || shopId,
         filter_one: it.filter_one || '',
         rack_code: '',
         measurement_type: measurementOf(it) || '',
@@ -1111,7 +1136,13 @@ const DailyNeedsCart = ({
       onClear && onClear();
     } catch (err) {
       console.log('[CART] placeOrder error:', err.message);
-      Alert.alert('Order failed', 'Something went wrong placing your order. Please try again.');
+      if (err.unavailable) {
+        // The server rejected one or more lines (switched off, outside its time
+        // window, or its shop is closed); its message names them.
+        Alert.alert('Some items are unavailable', err.message);
+      } else {
+        Alert.alert('Order failed', 'Something went wrong placing your order. Please try again.');
+      }
     } finally {
       setPlacing(false);
     }
@@ -1268,6 +1299,7 @@ const DailyNeedsCart = ({
                                 variants={item.quantities || []}
                                 measurement={measurementOf(item)}
                                 selectedVariantId={(activeVariantOf(item) || {}).id}
+                                unavailable={lineUnavailable(item)}
                                 unitPrice={unitPriceOf(item)}
                                 unitMrp={unitMrpOf(item)}
                                 qtyOpen={openQtyId === item.id}
@@ -1369,6 +1401,7 @@ const DailyNeedsCart = ({
                                             variants={item.quantities || []}
                                             measurement={measurementOf(item)}
                                             selectedVariantId={(activeVariantOf(item) || {}).id}
+                                            unavailable={lineUnavailable(item)}
                                             unitPrice={unitPriceOf(item)}
                                             unitMrp={unitMrpOf(item)}
                                             qtyOpen={openQtyId === item.id}

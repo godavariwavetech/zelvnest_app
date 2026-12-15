@@ -27,7 +27,13 @@ import { getGroceryCategoryItems, getShopListFull, getItemsList } from '../../ap
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
-import { isItemUnavailable, UNAVAILABLE_LABEL, buildShopStatusMap } from '../../utils/availability';
+import {
+  isItemUnavailable,
+  isVariantAvailable,
+  UNAVAILABLE_LABEL,
+  buildShopStatusMap,
+} from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 const itemPlaceholder = require('../../assets/categoryImages/groceries.png');
 // Shared fallback icon for the left sidebar filter entries (no per-filter image).
@@ -105,8 +111,10 @@ const GREEN = '#2E8B4A';
 
 // Two independent reasons a product cannot be ordered, kept distinct because
 // they mean different things:
-//   isInactiveShop  -> the shop is closed          ("Shop Closed")
-//   itemUnavailable -> inactive in that shop       ("Currently unavailable")
+//   isInactiveShop  -> the shop is closed (from /getshoplist)
+//   itemUnavailable -> no size can be ordered (backend availability_status,
+//                      which already includes the shop's status)
+// Either one shows the same "Currently Unavailable" label.
 const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => {
   const itemUnavailable = isItemUnavailable(item);
   const blocked = isInactiveShop || itemUnavailable;
@@ -129,11 +137,7 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
         </View>
       )}
 
-      {isInactiveShop ? (
-        <View style={styles.shopClosedBadge}>
-          <Text style={styles.shopClosedText}>Shop Closed</Text>
-        </View>
-      ) : itemUnavailable ? (
+      {blocked ? (
         <View style={styles.shopClosedBadge}>
           <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
         </View>
@@ -179,7 +183,7 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = fal
             disabled={blocked}
           >
             <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
-              {isInactiveShop ? 'Closed' : itemUnavailable ? 'N/A' : 'ADD'}
+              {blocked ? 'N/A' : 'ADD'}
             </Text>
           </TouchableOpacity>
         )}
@@ -277,6 +281,9 @@ const GroceryItems = ({
   const [sortOpen, setSortOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Silent reload every minute (and on returning to the app) so availability
+  // that changes while this screen is open is picked up from the backend.
+  useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
 
   // Load this category's shops (+ their filter_names for the sidebar), then every
   // shop's own items combined into one grid. The items that back the grid come
@@ -765,18 +772,25 @@ const GroceryItems = ({
                 <ScrollView style={styles.variantList}>
                   {pickerProduct.quantities.map(q => {
                     const selected = pickerVariant?.id === q.id;
+                    // Sizes that are switched off / outside their window stay
+                    // visible but cannot be picked.
+                    const sizeAvailable = isVariantAvailable(q);
                     return (
                       <TouchableOpacity
                         key={q.id}
-                        style={[styles.variantOption, selected && styles.variantOptionSelected]}
-                        activeOpacity={0.8}
+                        style={[styles.variantOption, selected && styles.variantOptionSelected, !sizeAvailable && styles.variantOptionDisabled]}
+                        activeOpacity={sizeAvailable ? 0.8 : 1}
+                        disabled={!sizeAvailable}
                         onPress={() => setPickerVariant(q)}
                       >
                         <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
                           {selected && <Text style={styles.variantRadioTick}>✓</Text>}
                         </View>
                         <View style={styles.variantInfo}>
-                          <Text style={styles.variantMeasure}>{q.measurement_type}</Text>
+                          <Text style={styles.variantMeasure}>
+                            {q.measurement_type}
+                            {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                          </Text>
                           {Number(q.discount_percentage) > 0 && (
                             <View style={styles.variantPriceRow}>
                               <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
@@ -1238,6 +1252,7 @@ const styles = StyleSheet.create({
     borderColor: '#EEEEEE',
     marginBottom: 10,
   },
+  variantOptionDisabled: { opacity: 0.45 },
   variantOptionSelected: {
     borderColor: TEAL,
     backgroundColor: '#E9F6FA',

@@ -15,6 +15,12 @@ import { qtyOf, findCartKey, baseIdOf } from '../../utils/groceryCart';
 import CartBar from '../../components/CartBar';
 import VegIndicator from '../../components/VegIndicator';
 import {
+  isItemUnavailable,
+  isVariantAvailable,
+  firstAvailableVariant,
+  UNAVAILABLE_LABEL,
+} from '../../utils/availability';
+import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
@@ -87,6 +93,7 @@ const AddMoreItemCard = ({ it, cart, onAdd, onDec, onSelect }) => {
             <TouchableOpacity
               style={styles.moreStepBtn}
               activeOpacity={0.7}
+              disabled={isItemUnavailable(it)}
               onPress={() => onAdd && onAdd(it)}
             >
               <Text style={styles.moreStepSign}>＋</Text>
@@ -94,8 +101,9 @@ const AddMoreItemCard = ({ it, cart, onAdd, onDec, onSelect }) => {
           </View>
         ) : (
           <TouchableOpacity
-            style={styles.moreAddBtn}
+            style={[styles.moreAddBtn, isItemUnavailable(it) && styles.addToCartBtnDisabled]}
             activeOpacity={0.8}
+            disabled={isItemUnavailable(it)}
             onPress={() => onAdd && onAdd(it)}
           >
             <Text style={styles.moreAddText}>ADD</Text>
@@ -143,7 +151,10 @@ const FoodItemDetails = ({
   const isShopInactive = shopId && shopStatusMap[shopId] !== undefined ? !shopStatusMap[shopId].is_active : false;
 
   const variants = Array.isArray(item.quantities) ? item.quantities : [];
-  const defaultVariant = variants.length > 0 ? variants[0] : null;
+  const defaultVariant = firstAvailableVariant(item) || (variants.length > 0 ? variants[0] : null);
+  // No size can be ordered (switched off / outside its window, or shop closed).
+  const itemUnavailable = isItemUnavailable(item);
+  const addBlocked = isShopInactive || itemUnavailable;
   const variant = selectedVariant || defaultVariant;
 
   const price = variant ? Number(variant.selling_price) || 0 : 0;
@@ -168,14 +179,14 @@ const FoodItemDetails = ({
   const tintColor = item.tint || colors[Math.floor(Math.random() * colors.length)];
 
   const handleAddToCart = () => {
-    if (isShopInactive) return; // Don't add if shop is closed
+    if (addBlocked) return; // shop closed or no orderable size
     // Pass the original item with quantities intact, so FoodShopItems.handleAddPress works correctly
     onAdd && onAdd(item);
     // Don't close - keep modal open so user sees quantity stepper appear
   };
 
   const handleIncrement = () => {
-    if (isShopInactive) return; // Don't increment if shop is closed
+    if (addBlocked) return; // shop closed or no orderable size
     if (cartQty > 0 && cartEntry) {
       // Call onAdd again to increment the quantity
       onAdd && onAdd(item);
@@ -224,7 +235,7 @@ const FoodItemDetails = ({
 
             {isShopInactive && (
               <View style={styles.shopClosedOverlay}>
-                <Text style={styles.shopClosedOverlayText}>Shop Closed</Text>
+                <Text style={styles.shopClosedOverlayText}>{UNAVAILABLE_LABEL}</Text>
               </View>
             )}
 
@@ -293,11 +304,14 @@ const FoodItemDetails = ({
               <View style={styles.variantsGrid}>
                 {variants.map((v, idx) => {
                   const isSelected = selectedVariant === v;
+                  const available = isVariantAvailable(v);
                   return (
                     <TouchableOpacity
                       key={idx}
-                      style={[styles.variantOption, isSelected && styles.variantOptionActive]}
+                      style={[styles.variantOption, isSelected && styles.variantOptionActive, !available && styles.variantOptionDisabled]}
                       activeOpacity={0.8}
+                      // Sizes that are switched off / outside their window can't be picked.
+                      disabled={!available}
                       onPress={() => setSelectedVariant(v)}
                     >
                       <Text
@@ -307,6 +321,7 @@ const FoodItemDetails = ({
                         ]}
                       >
                         {v.measurement_type}
+                        {!available ? ` · ${UNAVAILABLE_LABEL}` : ''}
                       </Text>
                       <Text
                         style={[
@@ -344,14 +359,14 @@ const FoodItemDetails = ({
                 <Text style={[styles.bottomStepSign, isShopInactive && styles.bottomStepSignDisabled]}>−</Text>
               </TouchableOpacity>
               <Text style={[styles.bottomStepQty, isShopInactive && styles.bottomStepQtyDisabled]}>{cartQty}</Text>
-              <TouchableOpacity style={styles.bottomStepBtn} activeOpacity={0.8} onPress={handleIncrement} disabled={isShopInactive}>
-                <Text style={[styles.bottomStepSign, isShopInactive && styles.bottomStepSignDisabled]}>＋</Text>
+              <TouchableOpacity style={styles.bottomStepBtn} activeOpacity={0.8} onPress={handleIncrement} disabled={addBlocked}>
+                <Text style={[styles.bottomStepSign, addBlocked && styles.bottomStepSignDisabled]}>＋</Text>
               </TouchableOpacity>
             </View>
           ) : (
-            <TouchableOpacity style={[styles.addToCartBtn, isShopInactive && styles.addToCartBtnDisabled]} activeOpacity={isShopInactive ? 0.5 : 0.9} onPress={handleAddToCart} disabled={isShopInactive}>
-              <Text style={[styles.addToCartText, isShopInactive && styles.addToCartTextDisabled]}>
-                {isShopInactive ? 'Closed' : 'Add to cart'}
+            <TouchableOpacity style={[styles.addToCartBtn, addBlocked && styles.addToCartBtnDisabled]} activeOpacity={addBlocked ? 0.5 : 0.9} onPress={handleAddToCart} disabled={addBlocked}>
+              <Text style={[styles.addToCartText, addBlocked && styles.addToCartTextDisabled]}>
+                {addBlocked ? UNAVAILABLE_LABEL : 'Add to cart'}
               </Text>
             </TouchableOpacity>
           )}
@@ -684,6 +699,7 @@ const styles = StyleSheet.create({
   addToCartBtnDisabled: {
     backgroundColor: '#CCCCCC',
   },
+  variantOptionDisabled: { opacity: 0.45 },
   addToCartText: {
     color: '#FFFFFF',
     fontSize: 16,

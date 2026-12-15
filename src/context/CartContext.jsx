@@ -138,10 +138,17 @@ export const CartProvider = ({ customer, children }) => {
         });
         return true;
       },
+      // Same availability rule as add(): a line whose size (or product) is not
+      // orderable cannot grow, whichever button calls this.
       increment: id =>
         setGroceryCart(prev => {
           const existing = prev[id];
           if (!existing) return prev;
+          const v = existing.quantity;
+          if (v ? !isVariantAvailable(v) : !isItemAvailable(existing.item)) {
+            console.log('[CART] blocked increment of unavailable item:', existing.item?.name || existing.item?.item_name);
+            return prev;
+          }
           return { ...prev, [id]: { ...existing, qty: existing.qty + 1 } };
         }),
       decrement: id =>

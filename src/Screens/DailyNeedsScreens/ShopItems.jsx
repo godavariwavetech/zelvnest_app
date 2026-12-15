@@ -24,6 +24,7 @@ import { getItemsList } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
+import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -152,6 +153,9 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
   const [activeFilter, setActiveFilter] = useState('All');
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  // Silent reload every minute (and on returning to the app) so availability
+  // that changes while this screen is open is picked up from the backend.
+  useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
 
   const tableName = shop?.shop_items_tb_nm;
   const shopId = shop?.shop_id;
