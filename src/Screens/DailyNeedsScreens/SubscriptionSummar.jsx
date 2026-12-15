@@ -45,7 +45,10 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
   const storeName = data?.storeName || 'Water Plant';
   const storeArea = data?.storeArea || 'Locality';
   const tinType = data?.tinType || 'Normal Tin';
-  const waterType = data?.waterType || 'Normal Water';
+  // No fallback: substituting 'Normal Water' here silently wrote the wrong water type
+  // into subscription_order_list_t for every Cooling Water tin. WaterTins blocks the
+  // flow before this point when the field is missing.
+  const waterType = data?.waterType || null;
   const deliveryFrequency = data?.deliveryFrequency || 'Daily';
   const deliverySlot = data?.deliverySlot || 'Morning';
   const deliveryAddress = data?.deliveryAddress || 'D.No 12-34, Locality - 533101';
@@ -189,7 +192,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
                 <View style={styles.iconContainer}>
                   <Image source={tinIcon} style={styles.sectionIcon} resizeMode="contain" />
                 </View>
-                <Text style={styles.sectionValue}>{waterType}</Text>
+                <Text style={styles.sectionValue}>{waterType || '—'}</Text>
               </View>
             </View>
 

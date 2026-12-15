@@ -180,6 +180,12 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
           list.map(it => ({
             ...toItemCard(it),
             category: categoryName || it.sub_category_name || it.category_name || '',
+            // Same reason as the water tins: DailyNeedsCart groups by shop_id but
+            // heads each group with item.shop_name, so without these the heading
+            // reads `Shop ${shop_id}`. The tapped shop already carries both
+            // (CategoryShops.toShopRow). shop_id is untouched.
+            shop_name: shop?.shop_name || shop?.name || it.shop_name || '',
+            shop_image: shop?.shop_image || it.shop_image || '',
           })),
         );
       })
@@ -193,7 +199,10 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
     return () => {
       cancelled = true;
     };
-  }, [visible, tableName, shopId, categoryName, refreshKey]);
+    // `shop` is read above for its name/image. Its identity is the parent's
+    // selectedShop state, which only changes when a different shop is tapped —
+    // and tableName/shopId change with it, so this adds no extra fetch.
+  }, [visible, tableName, shopId, categoryName, refreshKey, shop]);
 
   const onRefresh = () => {
     if (refreshing) return;

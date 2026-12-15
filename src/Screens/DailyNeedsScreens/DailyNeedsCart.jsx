@@ -21,7 +21,7 @@ import DNOrderPlaced from './DNOrderPlaced';
 import CouponSelectionScreen from './CouponSelectionScreen';
 import ProductDetails from './ProductDetails';
 import { getItemsList, getShopListFull } from '../../api/catalog';
-import { placeOrder } from '../../api/orders';
+import { placeOrder, getApplicationCommon } from '../../api/orders';
 import { getAddresses } from '../../api/address';
 import { getSubCategories } from '../../api/categories';
 import { USER_LAT, USER_LNG, DEFAULT_LOCATION_ID } from '../../api/config';
@@ -611,6 +611,27 @@ const DailyNeedsCart = ({
     return v ? !isVariantAvailable(v) : isItemUnavailable(item);
   };
 
+  // The item's real row id in the shop's items table. getitemslist returns it on each
+  // variant (quantities[].id); the group object has no `item_id`, so `it.item_id` was
+  // always undefined and the order went out with item_id 0. That forced the backend's
+  // availability check onto its name+measurement fallback, which rejects any item whose
+  // name is not unique in the shop. It is also what dashboard_api joins on
+  // (sub_orders_items_t.item_id = z_daily_essentials_item_lst_t.id).
+  const rowIdOf = item => {
+    const v = activeVariantOf(item);
+    if (v && Number(v.id) > 0) return Number(v.id);
+    const qs = item.quantities || [];
+    if (qs.length === 1 && Number(qs[0].id) > 0) return Number(qs[0].id);
+    return Number(item.item_id) || 0;
+  };
+
+  // Measurement as the catalogue actually has it. measurementOf() falls back to
+  // quantityFor(), which HASHES THE ITEM NAME to pick a placeholder from
+  // ['250 g','500 g','1 Kg','2 Kg'] - fine for display, but sending that invented
+  // value as measurement_type made the backend look for a row that does not exist.
+  const realMeasurementOf = item =>
+    (activeVariantOf(item) || {}).measurement_type || item.quantity || '';
+
   // Which item's quantity dropdown is currently open (only one at a time).
   const [openQtyId, setOpenQtyId] = useState(null);
 
@@ -693,17 +714,35 @@ const DailyNeedsCart = ({
   // Product details modal for viewing full product info from Add More
   const [detailProduct, setDetailProduct] = useState(null);
 
-  // Coupon management. One coupon per order (order_lst_t stores a single
-  // coupon_id / coupon_amount), scoped to the ONE shop it was chosen for:
-  // selectedCouponShopId says whose products it may discount. Selecting
-  // another coupon replaces both.
-  const [selectedCoupon, setSelectedCoupon] = useState(null);
-  const [selectedCouponShopId, setSelectedCouponShopId] = useState(null);
+  // Coupon management. One coupon PER SHOP, held as { [shopId]: coupon }, so a
+  // multi-shop cart can carry Shop A's and Shop B's coupons at the same time and
+  // each discounts only its own products. A single-shop cart simply has one entry,
+  // which keeps the original behaviour intact.
+  const [selectedCoupons, setSelectedCoupons] = useState({});
   const [couponModalOpen, setCouponModalOpen] = useState(false);
+  // Which shop the coupon sheet was opened for. A per-shop row sets it so the
+  // sheet lists only that shop's coupons; the bill's generic "Apply coupons"
+  // link leaves it null and keeps showing every shop's.
+  const [couponShopFilter, setCouponShopFilter] = useState(null);
 
-  const clearCoupon = useCallback(() => {
-    setSelectedCoupon(null);
-    setSelectedCouponShopId(null);
+  const openCouponsForShop = useCallback(shopId => {
+    setCouponShopFilter(shopId == null ? null : Number(shopId));
+    setCouponModalOpen(true);
+  }, []);
+
+  // clearCoupon(shopId) drops just that shop's coupon and leaves every other shop's
+  // in place; clearCoupon() with no argument clears them all.
+  const clearCoupon = useCallback(shopId => {
+    if (shopId == null) {
+      setSelectedCoupons({});
+      return;
+    }
+    setSelectedCoupons(prev => {
+      const key = String(shopId);
+      if (!(key in prev)) return prev;
+      const { [key]: _removed, ...rest } = prev;
+      return rest;
+    });
   }, []);
 
   // Debug coupon state changes
@@ -756,6 +795,30 @@ const DailyNeedsCart = ({
     packingCharge: 0,
     minimumOrder: 0,
   });
+
+  // --- App-wide charges (application_table via /application_common_api) ----------
+  // Used for the delivery/handling/extra charges of a MULTI-shop cart, and for the
+  // donation amount in both cart types. Zeros until the request resolves.
+  const [appCharges, setAppCharges] = useState({
+    handlingCharges: 0,
+    extraCharge: 0,
+    deliveryFixedCharges: 0,
+    donationCharges: 0,
+  });
+  // Donation is opt-in: it stays 0 until the customer ticks the row.
+  const [donationSelected, setDonationSelected] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getApplicationCommon()
+      .then(cfg => {
+        if (!cancelled) setAppCharges(cfg);
+      })
+      .catch(e => console.log('[CART] application charges error:', e?.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [cartRefreshKey]);
 
   const cartShopIds = useMemo(
     () => [...new Set(entries.map(e => String(e.item?.shop_id || '')).filter(Boolean))],
@@ -819,58 +882,108 @@ const DailyNeedsCart = ({
     return map;
   }, {});
 
-  // The subtotal the selected coupon is allowed to act on: only the shop it was
-  // chosen for. This is what stops Shop A's coupon touching Shop B's products.
-  const couponShopSubtotal =
-    selectedCouponShopId == null ? 0 : Number(shopSubtotals[String(selectedCouponShopId)]) || 0;
-
-  // Eligible subtotal RANGE from coupon_code_t:
+  // Eligibility + discount for ONE shop's coupon, judged against that shop's own
+  // subtotal. Eligible subtotal RANGE from coupon_code_t:
   //   coupon_upto_price      = minimum eligible shop subtotal
   //   coupon_max_price_limit = maximum eligible shop subtotal (0 = no ceiling)
   // Both bounds inclusive. Mirrors CouponSelectionScreen and the backend.
-  const couponEligible = (() => {
-    if (!selectedCoupon || selectedCouponShopId == null) return false;
-    const couponShop = Number(selectedCoupon.shop_id) || 0;
-    // Shop-specific coupons only apply to their own shop; 0 is the global one.
-    if (couponShop !== 0 && couponShop !== Number(selectedCouponShopId)) return false;
-    if (couponShopSubtotal <= 0) return false; // no products left for that shop
-    const min = Number(selectedCoupon.coupon_upto_price) || 0;
-    const max = Number(selectedCoupon.coupon_max_price_limit) || 0;
-    if (min > 0 && couponShopSubtotal < min) return false;
-    if (max > 0 && couponShopSubtotal > max) return false;
-    return true;
-  })();
+  const couponLineFor = (shopId, coupon) => {
+    const shopSubtotal = Number(shopSubtotals[String(shopId)]) || 0;
+    if (!coupon) return null;
+    const couponShop = Number(coupon.shop_id) || 0;
+    // Shop-specific coupons only apply to their own shop; 0 is the global one,
+    // which is still pinned to the single shop it was chosen for.
+    if (couponShop !== 0 && couponShop !== Number(shopId)) return null;
+    if (shopSubtotal <= 0) return null; // no products left for that shop
+    const min = Number(coupon.coupon_upto_price) || 0;
+    const max = Number(coupon.coupon_max_price_limit) || 0;
+    if (min > 0 && shopSubtotal < min) return null;
+    if (max > 0 && shopSubtotal > max) return null;
+    // Straight percentage of that ONE shop's subtotal. There is no maximum-discount
+    // column in coupon_code_t under this interpretation (both amount columns bound
+    // the eligible subtotal), so no cap is invented here - only a floor at the
+    // shop's own subtotal, which is what stops one shop's coupon from ever eating
+    // into another shop's products.
+    const amount = Math.min(
+      shopSubtotal,
+      Math.round(((shopSubtotal * (Number(coupon.coupon_percentage) || 0)) / 100) * 100) / 100,
+    );
+    if (amount <= 0) return null;
+    return { shopId: Number(shopId), coupon, shopSubtotal, amount };
+  };
 
-  // Discount is a straight percentage of that ONE shop's subtotal. There is no
-  // maximum-discount column in coupon_code_t under this interpretation (both
-  // amount columns bound the eligible subtotal), so no cap is invented here —
-  // only a floor at the shop's own subtotal so a discount can never exceed the
-  // products it came from. Recomputed every render, so any quantity change,
-  // addition or removal re-derives it automatically.
-  const couponDiscount = couponEligible
-    ? Math.min(
-        couponShopSubtotal,
-        Math.round(((couponShopSubtotal * (Number(selectedCoupon.coupon_percentage) || 0)) / 100) * 100) / 100,
-      )
-    : 0;
+  // Every currently-qualifying coupon line, one per shop. Recomputed every render
+  // like `subtotal`, so a quantity change, addition or removal re-derives each
+  // shop's discount independently.
+  const couponLines = Object.keys(selectedCoupons)
+    .map(sid => couponLineFor(sid, selectedCoupons[sid]))
+    .filter(Boolean);
 
-  // Drop a coupon that has stopped qualifying — the shop's products were
-  // removed, or its subtotal moved outside the eligible range.
+  // Shop label for the per-coupon bill lines, so the customer can see which coupon
+  // was applied to which shop.
+  const shopNameFor = shopId => {
+    const hit = entries.find(e => Number(e.item?.shop_id) === Number(shopId));
+    return hit?.item?.shop_name || `Shop ${shopId}`;
+  };
+
+  // Combined discount shown in the bill and sent as coupon_amount.
+  const couponDiscount = Math.round(
+    couponLines.reduce((sum, l) => sum + l.amount, 0) * 100,
+  ) / 100;
+
+  // Shop ids whose selected coupon no longer qualifies, so the effect below can
+  // drop exactly those and leave the rest applied.
+  const staleCouponShopIds = Object.keys(selectedCoupons).filter(
+    sid => !couponLineFor(sid, selectedCoupons[sid]),
+  );
+
+  // Drop only the coupons that have stopped qualifying — that shop's products were
+  // removed, or its subtotal moved outside the eligible range. Every other shop's
+  // coupon stays applied.
+  const staleKey = staleCouponShopIds.join(',');
   useEffect(() => {
-    if (selectedCoupon && !couponEligible) {
-      console.log('[CART] Coupon no longer eligible for shop', selectedCouponShopId, '- clearing');
-      clearCoupon();
-    }
-  }, [selectedCoupon, couponEligible, selectedCouponShopId, clearCoupon]);
+    if (!staleKey) return;
+    staleKey.split(',').forEach(sid => {
+      console.log('[CART] Coupon no longer eligible for shop', sid, '- clearing that shop only');
+      clearCoupon(sid);
+    });
+  }, [staleKey, clearCoupon]);
 
-  // Delivery + packing come from the shop's /getshoplist row; minimum_order gates
-  // placing the order.
-  const deliveryCharge = hasItems ? shopCharges.deliveryCharge : 0;
-  const packingCharge = hasItems ? shopCharges.packingCharge : 0;
+  // Two or more distinct shops in the cart -> the per-shop delivery/packing settings
+  // stop applying and the app-wide application_table charges take over. Previously a
+  // multi-shop cart was billed with shop 79's own charges, which belonged to neither
+  // of the shops actually being ordered from.
+  const isMultiShop = cartShopIds.length > 1;
+
+  // SINGLE shop: unchanged - delivery + packing still come from the shop's
+  // /getshoplist row, and handling/extra do not apply.
+  // MULTI shop: delivery_fixed_charges + handling_charges + extra_charge from
+  // application_table, each counted ONCE for the whole order (they are scalars read
+  // from a single settings row, so 2 shops and 3 shops bill identically).
+  const deliveryCharge = !hasItems
+    ? 0
+    : isMultiShop
+    ? appCharges.deliveryFixedCharges
+    : shopCharges.deliveryCharge;
+  const packingCharge = hasItems && !isMultiShop ? shopCharges.packingCharge : 0;
+  const handlingCharge = hasItems && isMultiShop ? appCharges.handlingCharges : 0;
+  const extraCharge = hasItems && isMultiShop ? appCharges.extraCharge : 0;
+  // Donation applies to both cart types and only when the customer opts in.
+  const donationCharge = hasItems && donationSelected ? appCharges.donationCharges : 0;
+
+  // GST is intentionally not applied in this checkout flow. Kept for reference:
+  // const gstPercentage = appCharges.gstPercentage;
+  // const deliveryChargeGst = round2(deliveryCharge * gstPercentage / 100);
+  // const packingChargeGst  = round2(packingCharge  * gstPercentage / 100);
+
   const minimumOrder = shopCharges.minimumOrder;
   const belowMinimum = hasItems && minimumOrder > 0 && subtotal < minimumOrder;
   const payable = Math.max(0, subtotal - couponDiscount);
-  const grandTotal = payable + deliveryCharge + packingCharge;
+  // Charges are added AFTER the discount. validateOrderCoupon on the backend assumes
+  // grand_total === (subtotal - clientDiscount + charges) and rebalances it by the
+  // coupon delta only, so this order of operations must be preserved.
+  const grandTotal =
+    payable + deliveryCharge + packingCharge + handlingCharge + extraCharge + donationCharge;
 
   // Normalize sub-category name to Title Case for consistent grouping
   const normalizeSubCatName = (name) => {
@@ -1055,7 +1168,7 @@ const DailyNeedsCart = ({
         // The item row id (the chosen size's quantities[].id), which the server
         // uses to re-check availability. Grouped products carry no top-level
         // item_id, so this used to be sent as 0.
-        item_id: activeVariantOf(it)?.id || it.item_id || 0,
+        item_id: rowIdOf(it),
         category_id: it.category_id || GROCERY_CATEGORY_ID,
         sub_category_id: it.sub_category_id || 0,
         category_name: it.category_name || 'daily essentials',
@@ -1064,7 +1177,7 @@ const DailyNeedsCart = ({
         item_price: unit,
         sub_item_count: e.qty,
         item_total_amount: unit * e.qty,
-        filter_name: measurementOf(it) || '',
+        filter_name: realMeasurementOf(it),
         item_description: it.item_description || '',
         saving_price: Math.max(0, unitMrp - unit) * e.qty,
         // The chosen size's own shop (a product group can mix shops when it
@@ -1072,7 +1185,7 @@ const DailyNeedsCart = ({
         shop_id: Number(activeVariantOf(it)?.shop_id) || Number(it.shop_id) || shopId,
         filter_one: it.filter_one || '',
         rack_code: '',
-        measurement_type: measurementOf(it) || '',
+        measurement_type: realMeasurementOf(it),
       };
     });
 
@@ -1086,13 +1199,18 @@ const DailyNeedsCart = ({
       total_amount: subtotal,
       actual_total_amount: grossMrp,
       total_saving_amount: savings,
+      // Combined discount across every applied coupon. The backend re-validates each
+      // coupon against its own shop subtotal and recomputes this itself — the value
+      // here is only what the cart displayed, never what the order is charged.
       coupon_amount: couponDiscount,
       coupon_type: 0,
-      coupon_id: (couponEligible && selectedCoupon?.id) || 0,
-      // The shop the coupon was applied to. The backend re-validates against
-      // this and recomputes coupon_amount itself — the value above is only
-      // what the cart displayed, never what the order is charged.
-      coupon_shop_id: (couponEligible && selectedCouponShopId) || 0,
+      // Every applied coupon with the shop whose products it may discount. The
+      // backend validates each one separately and writes coupon_breakdown.
+      coupons: couponLines.map(l => ({ coupon_id: l.coupon.id, shop_id: l.shopId })),
+      // Kept for a single-coupon order so nothing downstream that still reads the
+      // flat fields changes behaviour; both are 0 when no coupon qualifies.
+      coupon_id: couponLines.length === 1 ? couponLines[0].coupon.id : 0,
+      coupon_shop_id: couponLines.length === 1 ? couponLines[0].shopId : 0,
       delivery_charges: deliveryCharge,
       grand_total: grandTotal,
       location_id: location?.id || location?.location_id || DEFAULT_LOCATION_ID,
@@ -1111,14 +1229,20 @@ const DailyNeedsCart = ({
       ),
       slot_timings: '',
       order_distance: 0,
-      ext_del_charge: 0,
+      // application_table.extra_charge is stored in the existing ext_del_charge column
+      // (multi-shop only; 0 for a single-shop cart).
+      ext_del_charge: extraCharge,
       shop_id: shopId,
       order_type: 0, // 0 = instant order
+      // GST is not applied in this checkout flow: these stay 0 by design.
+      // Kept for reference:
+      // delivery_charges_gst: deliveryChargeGst,
+      // packing_charges_gst: packingChargeGst,
       delivery_charges_gst: 0,
-      handling_charges: 0,
+      handling_charges: handlingCharge,
       packing_charges: packingCharge,
       packing_charges_gst: 0,
-      donation_charges: 0,
+      donation_charges: donationCharge,
       sub_order_array,
     };
 
@@ -1333,6 +1457,56 @@ const DailyNeedsCart = ({
                             ))
                           )}
 
+                          {/* Grocery/Vegetables are rendered without shop sections, so
+                              their coupon row sits at the sub-category level instead of
+                              under a shop header. One row per distinct shop the items
+                              actually came from - normally a single row, which keeps the
+                              shop-free layout; the shop name is appended only when the
+                              items genuinely span more than one shop, so the customer can
+                              still tell the rows apart. Discounting stays per shop, which
+                              is what coupon_code_t.shop_id and the backend require. */}
+                          {isMultiShop && !subCatCollapsed && subGroup.isGrocery && (() => {
+                            const couponShopIds = [
+                              ...new Set(
+                                subGroup.items
+                                  .map(({ item }) => Number(item?.shop_id))
+                                  .filter(Boolean),
+                              ),
+                            ];
+                            return couponShopIds.map(sid => {
+                              const line = couponLines.find(l => Number(l.shopId) === sid);
+                              return (
+                                <TouchableOpacity
+                                  key={`groc-coupon-${subCatKey}-${sid}`}
+                                  style={[
+                                    styles.couponRow,
+                                    styles.shopCouponRow,
+                                    !!line && styles.couponRowSelected,
+                                  ]}
+                                  activeOpacity={0.7}
+                                  onPress={() => openCouponsForShop(sid)}
+                                >
+                                  <View style={styles.couponLeft}>
+                                    <Text style={styles.couponIcon}>🎟️</Text>
+                                    <View style={styles.couponInfo}>
+                                      <Text style={styles.couponRowLabel}>
+                                        {line ? line.coupon.coupon_name : 'Apply coupon'}
+                                        {couponShopIds.length > 1 ? ` · ${shopNameFor(sid)}` : ''}
+                                      </Text>
+                                      {line ? (
+                                        <Text style={styles.couponRowDesc}>
+                                          {Number(line.coupon.coupon_percentage) || 0}% off — you
+                                          save {money(line.amount)}
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                  </View>
+                                  <Text style={styles.couponArrow}>›</Text>
+                                </TouchableOpacity>
+                              );
+                            });
+                          })()}
+
                           {/* Non-Grocery: show shop groups */}
                           {!subCatCollapsed && !subGroup.isGrocery && subGroup.shopGroups && (
                             subGroup.shopGroups.map((shop, shopIndex) => {
@@ -1435,6 +1609,49 @@ const DailyNeedsCart = ({
                                         </View>
                                       </View>
                                     ))}
+
+                                  {/* Per-shop coupon entry. Coupons are scoped to
+                                      one shop (coupon_code_t.shop_id, and the
+                                      backend re-validates against coupon_shop_id),
+                                      so the row belongs with that shop's items.
+                                      order_lst_t holds a single coupon_id, so only
+                                      one shop's coupon can be active at a time —
+                                      the row says so rather than silently swapping. */}
+                                  {isMultiShop && !shopCollapsed && (() => {
+                                    const shopLine = couponLines.find(
+                                      l => Number(l.shopId) === Number(shop.shop_id),
+                                    );
+                                    const isCouponShop = !!shopLine;
+                                    return (
+                                      <TouchableOpacity
+                                        style={[
+                                          styles.couponRow,
+                                          styles.shopCouponRow,
+                                          isCouponShop && styles.couponRowSelected,
+                                        ]}
+                                        activeOpacity={0.7}
+                                        onPress={() => openCouponsForShop(shop.shop_id)}
+                                      >
+                                        <View style={styles.couponLeft}>
+                                          <Text style={styles.couponIcon}>🎟️</Text>
+                                          <View style={styles.couponInfo}>
+                                            <Text style={styles.couponRowLabel}>
+                                              {isCouponShop
+                                                ? shopLine.coupon.coupon_name
+                                                : 'Apply coupon'}
+                                            </Text>
+                                            {isCouponShop ? (
+                                              <Text style={styles.couponRowDesc}>
+                                                {Number(shopLine.coupon.coupon_percentage) || 0}% off
+                                                this shop — you save {money(shopLine.amount)}
+                                              </Text>
+                                            ) : null}
+                                          </View>
+                                        </View>
+                                        <Text style={styles.couponArrow}>›</Text>
+                                      </TouchableOpacity>
+                                    );
+                                  })()}
                                 </View>
                               );
                             })
@@ -1506,17 +1723,24 @@ const DailyNeedsCart = ({
           />
         )}
 
-        {/* Apply coupons */}
-        <View style={[styles.card, { paddingVertical: hp('0.4%') }]}>
-          <RowLink
-            emoji="🎟️"
-            title="Apply coupons"
-            onPress={() => {
-              console.log('[CART] RowLink opened coupon modal');
-              setCouponModalOpen(true);
-            }}
-          />
-        </View>
+        {/* Apply coupons — SINGLE-shop carts only, unchanged for them.
+            In a multi-shop cart it is ambiguous (a coupon applies to one shop,
+            and this sheet is not scoped to any), so the per-shop rows in each
+            shop section are the only entry point. Those rows, including the
+            Grocery / Vegetables ones, are untouched. */}
+        {!isMultiShop && (
+          <View style={[styles.card, { paddingVertical: hp('0.4%') }]}>
+            <RowLink
+              emoji="🎟️"
+              title="Apply coupons"
+              onPress={() => {
+                console.log('[CART] RowLink opened coupon modal (all shops)');
+                // No shop filter here: this entry point still lists every shop's coupons.
+                openCouponsForShop(null);
+              }}
+            />
+          </View>
+        )}
 
         {/* Add more */}
         <Text style={styles.addMoreTitle}>Add More</Text>
@@ -1587,35 +1811,103 @@ const DailyNeedsCart = ({
             <Text style={styles.couponArrow}>›</Text>
           </TouchableOpacity> */}
 
+          {/* Label + COMBINED discount, on its own two-column row so the amount
+              always sits flush right however many coupons are applied. */}
           <View style={styles.billRow}>
-            <View>
-              <Text style={styles.billLabel}>Coupon Discount</Text>
-              {/* Which coupon, on which shop's items, plus manual removal. */}
-              {!!selectedCoupon && couponEligible && (
-                <View style={styles.couponAppliedRow}>
-                  <Text style={styles.billSubLabel}>
-                    {selectedCoupon.coupon_name} ({Number(selectedCoupon.coupon_percentage) || 0}% of{' '}
-                    {money(couponShopSubtotal)})
-                  </Text>
-                  <TouchableOpacity activeOpacity={0.7} onPress={clearCoupon} hitSlop={8}>
-                    <Text style={styles.couponRemoveText}>Remove</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-            </View>
+            <Text style={styles.billLabel}>Coupon Discount</Text>
             <Text style={styles.billSaving}>- {money(couponDiscount)}</Text>
           </View>
+
+          {/* One block per applied coupon, BELOW the row above rather than nested
+              inside its left cell. The old layout put these in an unconstrained
+              View inside a space-between row, so a long name plus Remove pushed
+              straight past the card's right edge and shoved the total out with
+              it. Here each coupon owns a full-width row: details flex on the
+              left (the name wraps), amount and Remove stack on the right at
+              their natural width. */}
+          {couponLines.length > 0 && (
+            <View style={styles.couponAppliedList}>
+              {couponLines.map(line => (
+                <View key={line.shopId} style={styles.couponAppliedRow}>
+                  <View style={styles.couponAppliedInfo}>
+                    <Text style={styles.couponAppliedName} numberOfLines={2}>
+                      {line.coupon.coupon_name}
+                    </Text>
+                    <Text style={styles.couponAppliedMeta} numberOfLines={2}>
+                      {shopNameFor(line.shopId)} · {Number(line.coupon.coupon_percentage) || 0}% of{' '}
+                      {money(line.shopSubtotal)}
+                    </Text>
+                  </View>
+                  <View style={styles.couponAppliedRight}>
+                    <Text style={styles.couponAppliedAmount}>- {money(line.amount)}</Text>
+                    {/* Drops only this shop's coupon; every other shop keeps its own. */}
+                    <TouchableOpacity
+                      activeOpacity={0.7}
+                      onPress={() => clearCoupon(line.shopId)}
+                      hitSlop={8}
+                    >
+                      <Text style={styles.couponRemoveText}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
           <View style={styles.billRow}>
             <View>
               <Text style={styles.billLabel}>Delivery Charge</Text>
-              <Text style={styles.billSubLabel}>(GST Included)</Text>
+              {/* GST is not applied in this checkout flow - label kept for reference.
+              <Text style={styles.billSubLabel}>(GST Included)</Text> */}
             </View>
             <Text style={styles.billValue}>{money(deliveryCharge)}</Text>
           </View>
-          <View style={styles.billRow}>
-            <Text style={styles.billLabel}>Packing Charges</Text>
-            <Text style={styles.billValue}>{money(packingCharge)}</Text>
-          </View>
+          {/* Packing applies to single-shop carts only. */}
+          {!isMultiShop && (
+            <View style={styles.billRow}>
+              <Text style={styles.billLabel}>Packing Charges</Text>
+              <Text style={styles.billValue}>{money(packingCharge)}</Text>
+            </View>
+          )}
+          {/* Handling + Extra come from application_table and apply to multi-shop
+              carts only, once for the whole order. */}
+          {isMultiShop && (
+            <>
+              <View style={styles.billRow}>
+                <Text style={styles.billLabel}>Handling Charges</Text>
+                <Text style={styles.billValue}>{money(handlingCharge)}</Text>
+              </View>
+              <View style={styles.billRow}>
+                <Text style={styles.billLabel}>Extra Charges</Text>
+                <Text style={styles.billValue}>{money(extraCharge)}</Text>
+              </View>
+            </>
+          )}
+
+          {/* Donation - opt-in, both cart types. Nothing is added until this is on. */}
+          {appCharges.donationCharges > 0 && (
+            <TouchableOpacity
+              style={styles.billRow}
+              activeOpacity={0.7}
+              onPress={() => setDonationSelected(v => !v)}
+            >
+              <View style={styles.donationLabelWrap}>
+                <View
+                  style={[styles.donationBox, donationSelected && styles.donationBoxActive]}
+                >
+                  {donationSelected && <Text style={styles.donationTick}>✓</Text>}
+                </View>
+                <View>
+                  <Text style={styles.billLabel}>Donation</Text>
+                  <Text style={styles.billSubLabel}>
+                    {donationSelected
+                      ? 'Thank you for contributing'
+                      : `Add ${money(appCharges.donationCharges)} to support the cause`}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.billValue}>{money(donationCharge)}</Text>
+            </TouchableOpacity>
+          )}
 
           <View style={styles.billDivider} />
 
@@ -1801,12 +2093,30 @@ const DailyNeedsCart = ({
       {/* Coupon Selection Screen - Outside main Modal to prevent modal stacking */}
       <CouponSelectionScreen
         visible={couponModalOpen}
-        onClose={() => setCouponModalOpen(false)}
+        onClose={() => {
+          setCouponModalOpen(false);
+          setCouponShopFilter(null);
+        }}
+        filterShopId={couponShopFilter}
         onSelectCoupon={(coupon, shopId) => {
-          // Replaces any previous selection — one coupon per order, and it
-          // carries the shop whose products it is allowed to discount.
-          setSelectedCoupon(coupon);
-          setSelectedCouponShopId(shopId == null ? null : Number(shopId));
+          // Sets (or replaces) the coupon for THIS shop only. Other shops' coupons
+          // are untouched, so coupons from several shops can be applied together.
+          // Keying by shop id is also what prevents the same shop being discounted
+          // twice from the generic "Apply coupons" sheet.
+          if (shopId == null) return;
+          const key = String(Number(shopId));
+          setSelectedCoupons(prev => {
+            // A coupon may only be used once per order. A global coupon (shop_id 0)
+            // is selectable under any shop, so drop it from whichever shop was
+            // holding it before pinning it to this one - the backend rejects the
+            // same coupon twice, and this keeps the cart from ever sending that.
+            const next = {};
+            Object.keys(prev).forEach(k => {
+              if (k !== key && Number(prev[k]?.id) !== Number(coupon?.id)) next[k] = prev[k];
+            });
+            next[key] = coupon;
+            return next;
+          });
         }}
         locationId={location?.id || location?.location_id || DEFAULT_LOCATION_ID}
         shopId={Number(entries[0]?.item?.shop_id) || ADD_MORE_SHOP_ID}
@@ -2571,18 +2881,81 @@ const styles = StyleSheet.create({
     color: '#9AA3B2',
     marginTop: 1,
   },
-  // Applied-coupon line under "Coupon Discount": which coupon, on which shop's
-  // subtotal, plus the manual Remove action.
-  couponAppliedRow: {
+  // Opt-in donation row: tick box + label on the left, amount on the right.
+  donationLabelWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
+    flexShrink: 1,
+  },
+  donationBox: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    borderWidth: 1.5,
+    borderColor: '#B6C2CE',
+    marginRight: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  donationBoxActive: {
+    borderColor: '#0E7C9D',
+    backgroundColor: '#0E7C9D',
+  },
+  donationTick: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    lineHeight: 14,
+  },
+  // Applied-coupon blocks under "Coupon Discount": which coupon, on which shop's
+  // subtotal, what it saved, plus a Remove that drops only that shop's coupon.
+  couponAppliedList: {
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  couponAppliedRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    backgroundColor: '#F7FAFB',
+    borderRadius: 8,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+    marginTop: 4,
+  },
+  // Flexes so the name wraps instead of pushing the amount out of the card, and
+  // minWidth:0 lets it actually shrink inside the row on narrow screens.
+  couponAppliedInfo: {
+    flex: 1,
+    minWidth: 0,
+    paddingRight: 8,
+  },
+  couponAppliedName: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#2A2F33',
+  },
+  couponAppliedMeta: {
+    fontSize: 11,
+    color: '#9AA3B2',
+    marginTop: 1,
+  },
+  // Natural width, never shrinks: the amount and Remove always stay on-card.
+  couponAppliedRight: {
+    flexShrink: 0,
+    alignItems: 'flex-end',
+  },
+  couponAppliedAmount: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: GREEN,
   },
   couponRemoveText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#E0583B',
-    marginLeft: 8,
+    marginTop: 2,
   },
   billDivider: {
     borderBottomWidth: 1,
@@ -2623,6 +2996,11 @@ const styles = StyleSheet.create({
   couponRowSelected: {
     backgroundColor: '#F0FDF4',
     borderColor: GREEN,
+  },
+  // couponRow inside a shop card: inset so it lines up with that shop's items.
+  shopCouponRow: {
+    marginHorizontal: 12,
+    marginTop: 0,
   },
   couponLeft: {
     flex: 1,

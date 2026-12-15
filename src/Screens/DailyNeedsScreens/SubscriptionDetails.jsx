@@ -28,9 +28,15 @@ const GREEN = '#22C55E';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// 'YYYY-MM-DD' goes through `new Date()` as UTC midnight while the getters read
+// local time, so a delivery date rendered on a device west of UTC came out one day
+// early. Split the parts by hand to keep the calendar day intact everywhere.
 const formatDate = iso => {
   if (!iso) return '—';
-  const d = new Date(iso);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+  const d = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : new Date(iso);
   if (isNaN(d.getTime())) return '—';
   return `${WEEKDAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]}`;
 };
@@ -189,8 +195,8 @@ const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onC
               {paused
                 ? `Already paused till ${pauseUntil || '—'}`
                 : canPause
-                ? 'Skip only before 1 day of delivery'
-                : 'Can’t pause — less than a day to delivery'}
+                ? 'Skip before 12 AM on the delivery date'
+                : 'Can’t pause — cutoff was 12 AM on the delivery date'}
             </Text>
           </View>
           <Image source={chevronRightIcon} style={styles.chevronIcon} resizeMode="contain" />

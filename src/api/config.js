@@ -68,6 +68,17 @@ export const ENDPOINTS = {
   getGroceryCategoryItemsList: '/getgroucery_category_items_list', // POST  body: { sub_category_id }
   getShopList: '/getshoplist',   // POST  body: { shop_id, category_id, location_id, shop_latitude, shop_longitude }
   getItemsList: '/getitemslist', // POST  body: { shop_items_tb_nm, shop_id }
+  // Catalog-wide search. One call covers shops AND products (plus categories):
+  //   body: { searchterm, location_id }
+  //   -> [ { search_text, search_image, id, search_type, search_tagline, table_name } ]
+  //   search_type: '1' product | '2' shop | '3' category | '4' sub-category
+  searchAllItems: '/search_allitems',
+  // Which shops carry a product hit: body: { table_name, search_text, location_id }
+  //   -> [ { shop_ids: '12,34', category_id } ]
+  getSearchShopList: '/getsearchshoplist',
+  // Shops behind a category / sub-category hit: body: { table_name, id, location_id }
+  getSearchCategoriesShopList: '/getsearchcategoriesshoplist',
+  getSearchSubCategoriesShopList: '/getsearchsubcategoriesshoplist',
   orderPlaced: '/orderplaced', // POST  body: { customer_id, shop_id, item_count, grand_total, sub_order_array, ... } -> creates an order (order_lst_t + sub_orders_items_t)
   getProfile: '/getprofile',     // POST  body: { customer_id } -> { status, data: [row] }
   updateCustomerProfile: '/update_customer_profile', // POST body: { customer_id, customer_name, customer_mobile_number, customer_email, customer_dob, gender, anniversary, iamgeeevnt, pervious_image, image }
@@ -98,6 +109,9 @@ export const ENDPOINTS = {
   deleteWishlist: '/deletewishlist', // POST body: { id } (wishlist_t.id)
   getUserWishlist: '/getuserwishlist', // POST body: { customer_id, shop_id } -> rows for that shop
   getUserWishlistFull: '/getuserwishlistfulldata', // POST body: { customer_id, location_id } -> [ shops(type 0), food items(type 1) ]
+  // App-wide charge settings (application_table, single row). Already served by the
+  // backend; reused here instead of adding an endpoint.
+  applicationCommon: '/application_common_api', // POST body: {} -> { status, data: [ { handling_charges, extra_charge, delivery_fixed_charges, donation_charges, gst_percentage, ... } ] }
 };
 
 // Temporary customer location until device GPS / getuserlocation is wired up.

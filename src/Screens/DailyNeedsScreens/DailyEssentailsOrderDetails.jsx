@@ -349,6 +349,18 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
     ...(ratingPatch || {}),
   };
 
+  // /getorderdetails now joins order_lst_t, so every line row carries the order's own
+  // charge columns too. chargeOf() reads the order row first and falls back to the
+  // first line row, so a charge shows as soon as EITHER endpoint returns it - the
+  // screen no longer depends on both being deployed. Values always come from the saved
+  // order; nothing is recalculated.
+  const chargeOf = key => {
+    const fromOrder = liveOrder?.[key];
+    if (fromOrder !== undefined && fromOrder !== null) return Number(fromOrder) || 0;
+    const fromLine = Array.isArray(items) && items.length ? items[0]?.[key] : undefined;
+    return Number(fromLine) || 0;
+  };
+
   // One /getorderlist call narrowed to this order. Deliberately never throws: a
   // failed poll keeps the row already on screen instead of blanking a working
   // screen on a flaky connection.
@@ -518,20 +530,54 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
   const isMultiShopOrder = uniqueShops > 1;
 
   // Bill breakdown — values come straight from the order_lst_t row.
-  const itemTotal = Number(order?.total_amount) || 0;
-  const savings = Number(order?.total_saving_amount) || 0;
-  const coupon = Number(order?.coupon_amount) || 0;
-  const delivery = Number(order?.delivery_charges) || 0;
-  const handling = Number(order?.handling_charges) || 0;
-  const grand = Number(order?.grand_total) || 0;
-  // packing_charges isn't always returned as its own column, but the stored
-  // grand_total already includes it. If the field is missing, recover packing as
-  // the leftover after the known lines so it still shows and the total matches.
-  const packingField = Number(order?.packing_charges) || 0;
-  const packing =
-    packingField > 0
-      ? packingField
-      : Math.max(0, grand - (Math.max(0, itemTotal - coupon) + delivery + handling));
+  const itemTotal = chargeOf('total_amount');
+  const savings = chargeOf('total_saving_amount');
+  const coupon = chargeOf('coupon_amount');
+  // coupon_amount is the COMBINED discount; coupon_breakdown carries the per-coupon
+  // split written at order time, so a multi-shop order can show which coupon
+  // discounted which shop. Older orders have no breakdown - they just show the total.
+  const couponLines = (() => {
+    const raw = liveOrder?.coupon_breakdown
+      ?? (Array.isArray(items) && items.length ? items[0]?.coupon_breakdown : null);
+    if (!raw) return [];
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      console.log('[ORDER DETAILS] coupon_breakdown parse error:', e?.message);
+      return [];
+    }
+  })();
+  const delivery = chargeOf('delivery_charges');
+  const handling = chargeOf('handling_charges');
+  const grand = chargeOf('grand_total');
+  // getorderlist now returns packing_charges, ext_del_charge and donation_charges as
+  // their own columns, so each is read directly. The old fallback recovered packing as
+  // "grand_total minus the known lines", which quietly folded handling, extra and
+  // donation into the Packing row once those charges became non-zero. Kept for
+  // reference:
+  // const packing = packingField > 0 ? packingField
+  //   : Math.max(0, grand - (Math.max(0, itemTotal - coupon) + delivery + handling));
+  const packing = chargeOf('packing_charges');
+  // application_table.extra_charge is stored in ext_del_charge (multi-shop orders).
+  const extra = chargeOf('ext_del_charge');
+  const donation = chargeOf('donation_charges');
+  // Every other charge order_lst_t stores. Read straight off the saved order - never
+  // recalculated - so an old order shows exactly what it was billed, and a field the
+  // API does not return simply reads 0 and its row is skipped.
+  // There is no handling_charges_gst column in order_lst_t, so that row cannot exist.
+  const extraCharges = [
+    ['Delivery Charges GST', chargeOf('delivery_charges_gst')],
+    ['Packing Charges GST', chargeOf('packing_charges_gst')],
+    ['Platform Fee GST', chargeOf('gstonplatform_fee')],
+    ['Item GST', chargeOf('total_item_gst_amount')],
+    ['Surcharges', chargeOf('surcharges')],
+    ['Rain Surcharge', chargeOf('rain_surcharge')],
+    ['Minimum Order Charge', chargeOf('min_order_charge')],
+    ['Delivery Boy Tip', chargeOf('delivery_boy_tip')],
+    ['Payment Gateway Charges', chargeOf('razorpay_charges')],
+    ['Payment Gateway GST', chargeOf('razorpay_gst')],
+  ].filter(([, amount]) => amount > 0);
 
   return (
     <View style={styles.root}>
@@ -733,9 +779,22 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
           <Row label="Item Total" value={money(itemTotal)} />
           {savings > 0 && <Row label="Savings" value={`- ${money(savings)}`} green />}
           {coupon > 0 && <Row label="Coupon" value={`- ${money(coupon)}`} green />}
+          {couponLines.map((l, i) => (
+            <Row
+              key={`${l.coupon_id}-${i}`}
+              label={`   ${l.coupon_name || 'Coupon'} (shop ${l.shop_id})`}
+              value={`- ${money(Number(l.amount) || 0)}`}
+              green
+            />
+          ))}
           {handling > 0 && <Row label="Handling Charges" value={money(handling)} />}
           <Row label="Delivery Charge" value={delivery > 0 ? money(delivery) : 'FREE'} green={delivery === 0} />
           {packing > 0 && <Row label="Packing Charges" value={money(packing)} />}
+          {extra > 0 && <Row label="Extra Charges" value={money(extra)} />}
+          {donation > 0 && <Row label="Donation" value={money(donation)} />}
+          {extraCharges.map(([label, amount]) => (
+            <Row key={label} label={label} value={money(amount)} />
+          ))}
           <View style={styles.billDivider} />
           <Row label="Grand Total" value={money(grand)} strong />
         </View>
@@ -932,9 +991,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: hp('0.6%'),
   },
-  billLabel: { fontSize: wp('3.6%'), color: '#6B7378' },
+  // flexShrink lets a long charge label ("Payment Gateway Charges") wrap or shrink
+  // instead of pushing the amount off a narrow Android screen; the value keeps its
+  // intrinsic width so the figure is never clipped.
+  billLabel: { fontSize: wp('3.6%'), color: '#6B7378', flexShrink: 1, paddingRight: wp('2%') },
   billLabelStrong: { fontSize: wp('4%'), fontWeight: '800', color: '#1A1A1A' },
-  billValue: { fontSize: wp('3.6%'), color: '#1A1A1A', fontWeight: '600' },
+  billValue: { fontSize: wp('3.6%'), color: '#1A1A1A', fontWeight: '600', flexShrink: 0 },
   billValueStrong: { fontSize: wp('4.4%'), fontWeight: '800', color: '#1A1A1A' },
   billValueGreen: { color: GREEN },
   billDivider: { height: 1, backgroundColor: '#F0F0F0', marginVertical: hp('1%') },

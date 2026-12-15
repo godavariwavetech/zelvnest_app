@@ -79,11 +79,47 @@ const MenuRow = ({ item, onPress, t }) => (
  * @param {function} [props.onBack]   Called when the header back arrow is tapped.
  * @param {function} [props.onCustomerUpdate] Called with the fields this screen
  *   refreshed, so the rest of the app picks up the same values.
+ * @param {number}   [props.initialScrollOffset] Menu offset to restore on mount.
+ *   Tapping a row unmounts this screen (App.tsx swaps in the sub-screen), so
+ *   without this the list always comes back at the top.
+ * @param {function} [props.onScrollOffsetChange] Reports the current offset so
+ *   the parent can hand it back the next time this screen mounts.
  */
-const Profile = ({ name, phone, customer, onSelect, onBack, onCustomerUpdate }) => {
+const Profile = ({
+  name,
+  phone,
+  customer,
+  onSelect,
+  onBack,
+  onCustomerUpdate,
+  initialScrollOffset = 0,
+  onScrollOffsetChange,
+}) => {
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
   const customerId = customer?.customer_id ?? customer?.id;
+
+  // Restoring the menu offset after a round trip through a profile option.
+  const scrollRef = useRef(null);
+  // The offset to restore is fixed at mount: `initialScrollOffset` keeps
+  // updating as we report scrolling back up, and reacting to that would fight
+  // the user mid-gesture.
+  const offsetToRestore = useRef(initialScrollOffset);
+  const restored = useRef(false);
+
+  // Jump to the saved offset once the list has a content size to scroll within
+  // (scrollTo before that is clamped to 0). `animated: false` lands it on the
+  // first commit, so there is no visible jump.
+  const restoreScroll = useCallback(() => {
+    if (restored.current) return;
+    const y = offsetToRestore.current;
+    if (!y || y <= 0) {
+      restored.current = true;
+      return;
+    }
+    scrollRef.current?.scrollTo({ y, animated: false });
+    restored.current = true;
+  }, []);
 
   // `name` comes from the session snapshot, which can predate the name actually
   // being saved (it is written at first login, or edited from another device).
@@ -185,9 +221,13 @@ const Profile = ({ name, phone, customer, onSelect, onBack, onCustomerUpdate }) 
 
       {/* Scrollable menu list */}
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        onContentSizeChange={restoreScroll}
+        onScroll={e => onScrollOffsetChange?.(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={16}
       >
         {/* Menu list */}
         <View style={styles.list}>

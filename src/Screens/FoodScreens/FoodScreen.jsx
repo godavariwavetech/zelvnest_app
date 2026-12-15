@@ -7,6 +7,7 @@ import {
   ScrollView,
   TouchableOpacity,
   Modal,
+  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -18,7 +19,7 @@ import {
 import RestaurantsList from './RestaurentsList';
 import FoodShopItems from './FoodShopItems';
 import { getSubCategories } from '../../api/categories';
-import { getShopListFull } from '../../api/catalog';
+import { getShopListFull, searchAll, getSearchShopIds } from '../../api/catalog';
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
@@ -240,6 +241,50 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
   const [selectedFoodShop, setSelectedFoodShop] = useState(null);
   // Search bar state
   const [searchQuery, setSearchQuery] = useState('');
+  // Catalog-wide search results (/search_allitems): restaurants AND food items
+  // from every shop at this location, not just the cards already on screen.
+  const [searchResults, setSearchResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  // Bumped by Retry; the query is unchanged, so this is what re-runs the effect.
+  const [searchRetry, setSearchRetry] = useState(0);
+  const trimmedQuery = searchQuery.trim();
+  const searchActive = trimmedQuery.length >= 2;
+
+  // Debounced catalog search. A UNION over nine tables is too heavy to fire on
+  // every keystroke, and a late answer for an old query must be discarded.
+  useEffect(() => {
+    if (!searchActive) {
+      setSearchResults(null);
+      setSearching(false);
+      setSearchFailed(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setSearchFailed(false);
+    const timer = setTimeout(() => {
+      searchAll(trimmedQuery, LOCATION_ID)
+        .then(res => {
+          if (cancelled) return;
+          setSearchResults(res);
+        })
+        .catch(e => {
+          console.log('[FOOD] searchAll error:', e.message);
+          if (!cancelled) {
+            setSearchResults(null);
+            setSearchFailed(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, searchActive, searchRetry]);
 
   // Filtered categories based on search query
   const getFilteredCategories = (categories) => {
@@ -409,6 +454,42 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
     setShowRestaurantsList(true);
   };
 
+  // Restaurant hits from /search_allitems, narrowed to the shops this tab
+  // actually serves. `shops` already holds every food shop for the location
+  // (category 1), so the match needs no extra request — and it drops the
+  // non-food shops the search API returns alongside them.
+  const searchShopRows = !searchActive || !searchResults
+    ? []
+    : searchResults.shops
+        .map(hit => shops.find(sh => String(sh.shop_id) === String(hit.id)))
+        .filter(Boolean);
+
+  // A food-item hit answers "who serves this": /getsearchshoplist maps the item
+  // name + its table to the shops carrying it, then the existing RestaurantsList
+  // opens on just those shops — the same route a category tap takes.
+  const openProductHit = async hit => {
+    try {
+      const { shopIds } = await getSearchShopIds({
+        tableName: hit.tableName,
+        searchText: hit.name,
+        locationId: LOCATION_ID,
+      });
+      if (!shopIds) {
+        Alert.alert('Not available', `No restaurant near you is serving ${hit.name} right now.`);
+        return;
+      }
+      setSelectedBanner({
+        banner_name: hit.name,
+        shop_id: shopIds,
+        isCategory: true,
+      });
+      setShowRestaurantsList(true);
+    } catch (e) {
+      console.log('[FOOD] openProductHit error:', e.message);
+      Alert.alert('Search failed', 'Could not open this item. Please try again.');
+    }
+  };
+
   return (
     <>
       <SafeAreaView style={styles.safeContainer} edges={['bottom']}>
@@ -428,25 +509,127 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
           />
         </View>
 
-        {/* Colored strip is only half the banner height; the banner (next sibling)
-            is pulled up over it so it sits 50% inside the strip and 50% below. */}
-        <View style={styles.bannerContainer} />
-        {/* Promo banners from the backend; rendered only when it actually has
-            main banners for this location. */}
-        {mainBanners.length > 0 && (
-          <View style={styles.bannerFloat}>
-            <BannerCarousel
-              banners={mainBanners}
-              imageStyle={styles.banner}
-              dotColor={ORANGE}
-              onPress={handleBannerPress}
-            />
+        {/* SEARCH RESULTS — restaurants and food items from the whole catalog
+            (/search_allitems), not just the cards below. */}
+        {searchActive && (
+          <View style={styles.searchOverlay}>
+            {searching && !searchResults ? (
+              <LoadingState color={ORANGE} style={styles.loader} />
+            ) : searchFailed ? (
+              <ErrorState
+                message="Could not search right now."
+                onRetry={() => setSearchRetry(n => n + 1)}
+                color={ORANGE}
+              />
+            ) : (
+              /* A plain View, not a ScrollView: this screen already sits inside
+                 HomeScreen's ScrollView and nesting another vertical one breaks
+                 scrolling. */
+              <View style={styles.searchOverlayContent}>
+                {/* Restaurants */}
+                {!!searchShopRows.length && (
+                  <>
+                    <Text style={styles.searchSectionTitle}>
+                      Restaurants ({searchShopRows.length})
+                    </Text>
+                    {searchShopRows.map(row => (
+                      <TouchableOpacity
+                        key={`shop-${row.shop_id}`}
+                        style={styles.searchRow}
+                        activeOpacity={0.7}
+                        onPress={() => handleShopPress(row)}
+                      >
+                        {row.shop_image ? (
+                          <Image source={{ uri: row.shop_image }} style={styles.searchThumb} />
+                        ) : (
+                          <View style={styles.searchThumbFallback}>
+                            <Text style={styles.searchThumbGlyph}>🏪</Text>
+                          </View>
+                        )}
+                        <View style={styles.searchRowText}>
+                          <Text style={styles.searchRowName} numberOfLines={1}>
+                            {row.shop_name}
+                          </Text>
+                          <Text style={styles.searchRowMeta} numberOfLines={1}>
+                            {row.shop_address || 'Restaurant'}
+                          </Text>
+                        </View>
+                        <Text style={styles.searchRowChevron}>›</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+
+                {/* Food items */}
+                {!!searchResults?.products?.length && (
+                  <>
+                    <Text style={styles.searchSectionTitle}>
+                      Items ({searchResults.products.length})
+                    </Text>
+                    {searchResults.products.map(hit => (
+                      <TouchableOpacity
+                        key={`item-${hit.tableName}-${hit.id}`}
+                        style={styles.searchRow}
+                        activeOpacity={0.7}
+                        onPress={() => openProductHit(hit)}
+                      >
+                        {hit.image ? (
+                          <Image source={{ uri: hit.image }} style={styles.searchThumb} />
+                        ) : (
+                          <View style={styles.searchThumbFallback}>
+                            <Text style={styles.searchThumbGlyph}>🍽️</Text>
+                          </View>
+                        )}
+                        <View style={styles.searchRowText}>
+                          <Text style={styles.searchRowName} numberOfLines={1}>
+                            {hit.name}
+                          </Text>
+                          <Text style={styles.searchRowMeta} numberOfLines={1}>
+                            {hit.tagline}
+                          </Text>
+                        </View>
+                        <Text style={styles.searchRowChevron}>›</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </>
+                )}
+
+                {!searching && !searchShopRows.length && !searchResults?.products?.length && (
+                  <EmptyState
+                    message={`No restaurants or items match "${trimmedQuery}".`}
+                  />
+                )}
+              </View>
+            )}
           </View>
+        )}
+
+        {/* Browse artwork, hidden while a search is showing its results. */}
+        {!searchActive && (
+          <>
+            {/* Colored strip is only half the banner height; the banner (next sibling)
+                is pulled up over it so it sits 50% inside the strip and 50% below. */}
+            <View style={styles.bannerContainer} />
+            {/* Promo banners from the backend; rendered only when it actually has
+                main banners for this location. */}
+            {mainBanners.length > 0 && (
+              <View style={styles.bannerFloat}>
+                <BannerCarousel
+                  banners={mainBanners}
+                  imageStyle={styles.banner}
+                  dotColor={ORANGE}
+                  onPress={handleBannerPress}
+                />
+              </View>
+            )}
+          </>
         )}
 
         {/* ---- Everything below the banner matches demo2.jpeg ---- */}
 
-        {loading ? (
+        {/* The browse rails. Hidden while a search is active — the results list
+            above replaces them. */}
+        {searchActive ? null : loading ? (
           // Still fetching. Nothing is shown in place of the live data.
           <LoadingState color={ORANGE} style={styles.loader} />
         ) : (
@@ -591,6 +774,73 @@ const styles = StyleSheet.create({
     paddingVertical: hp('14%'),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // ---- Catalog search results (restaurants + items) ----
+  searchOverlay: {
+    backgroundColor: '#FFFFFF',
+    minHeight: hp('40%'),
+  },
+  searchOverlayContent: {
+    paddingHorizontal: wp('4%'),
+    paddingTop: hp('1.5%'),
+    paddingBottom: hp('4%'),
+  },
+  searchSectionTitle: {
+    fontSize: wp('3.6%'),
+    fontWeight: '800',
+    color: '#8A6A50',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginTop: hp('1.5%'),
+    marginBottom: hp('1%'),
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#F2E3D4',
+    paddingVertical: hp('1.2%'),
+    paddingHorizontal: wp('3%'),
+    marginBottom: hp('1.1%'),
+  },
+  searchThumb: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: 10,
+    backgroundColor: '#FBF2EA',
+  },
+  searchThumbFallback: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: 10,
+    backgroundColor: '#FBF2EA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchThumbGlyph: {
+    fontSize: wp('5%'),
+  },
+  searchRowText: {
+    flex: 1,
+    marginLeft: wp('3%'),
+  },
+  searchRowName: {
+    fontSize: wp('4%'),
+    fontWeight: '700',
+    color: '#3B2A1E',
+  },
+  searchRowMeta: {
+    marginTop: 2,
+    fontSize: wp('3.2%'),
+    color: '#A08A78',
+  },
+  searchRowChevron: {
+    fontSize: wp('5.5%'),
+    color: ORANGE,
+    marginLeft: wp('2%'),
   },
 
   // ---- Banner (unchanged) ----

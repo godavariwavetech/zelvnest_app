@@ -13,12 +13,27 @@ const storageKeyFor = (customerId, cartType) =>
  * CartProvider - Persists both grocery and food carts using AsyncStorage.
  * Loads on mount, saves on any change, and clears when a new customer logs in.
  */
+// Water Instant lines are tagged `category: 'Water'` by WaterTins, the only screen
+// that adds them. Every other Daily Needs mapper sets `category` from
+// getCategoryName(), which resolves sub_category_id to 'Grocery' / 'Meat' /
+// 'Vegetables' / '' and never to 'Water', and the cart's own "Add More" cards set no
+// category at all - so anything without the tag is a normal product. Water
+// SUBSCRIPTION never reaches this cart (it posts straight to
+// /subscription_order_placed), so it is not affected by this rule.
+// Exported so any screen can classify a line with exactly the same test the cart uses.
+export const isWaterInstant = item => (item?.category || '') === 'Water';
+
 export const CartProvider = ({ customer, children }) => {
   const customerId = customer?.customer_id;
 
   // Grocery cart: { [itemId]: { item, qty } }
   const [groceryCart, setGroceryCart] = useState({});
   const groceryHydratedFor = useRef(null);
+  // `add` must answer its caller synchronously (guardedAdd and the water flow both
+  // branch on the return value), but groceryOps is memoised with no deps and so
+  // cannot close over `groceryCart`. This ref mirrors the state for read-only
+  // checks; `clear` updates it immediately as well (see below).
+  const groceryCartRef = useRef({});
 
   // Food cart: { entries, restaurant }
   // entries: [{ item, quantity, cartKey, quantity_count }]
@@ -72,6 +87,11 @@ export const CartProvider = ({ customer, children }) => {
     };
   }, [customerId]);
 
+  // Keep the synchronous mirror in step with the cart (hydration included).
+  useEffect(() => {
+    groceryCartRef.current = groceryCart;
+  }, [groceryCart]);
+
   // Persist grocery cart (only after hydration to avoid overwriting stored data)
   useEffect(() => {
     if (groceryHydratedFor.current !== (customerId || 'guest')) return;
@@ -107,6 +127,22 @@ export const CartProvider = ({ customer, children }) => {
         if (variant ? !isVariantAvailable(variant) : !isItemAvailable(item)) {
           console.log(
             '[CART] blocked add of unavailable item:',
+            item?.item_name || item?.name,
+          );
+          return false;
+        }
+        // Water Instant and normal Daily Needs products must never share the cart.
+        // Enforced here because this is the one writer every screen goes through:
+        // DailyNeedsCart's "Add More" rail reaches it unwrapped from HomeScreen and
+        // FoodShopItems, bypassing GroceryHomeScreen's guardedAdd prompt entirely.
+        // Shop id is deliberately NOT considered - normal products from any number of
+        // shops stay allowed, and two Water Instant lines stay allowed.
+        // Returns false and changes nothing; clearing is the caller's decision, so the
+        // existing clear-cart confirmation keeps control of the user experience.
+        const current = Object.values(groceryCartRef.current || {});
+        if (current.length && current.some(e => isWaterInstant(e.item) !== isWaterInstant(item))) {
+          console.log(
+            '[CART] blocked mixing water instant with normal products:',
             item?.item_name || item?.name,
           );
           return false;
@@ -166,7 +202,14 @@ export const CartProvider = ({ customer, children }) => {
           const { [id]: _removed, ...rest } = prev;
           return rest;
         }),
-      clear: () => setGroceryCart({}),
+      // The mirror is reset synchronously, not just through the effect: guardedAdd
+      // calls onClear() and then onAdd() within one tick, so without this the add
+      // that the customer just confirmed would still see the old cart and be
+      // rejected by the check above.
+      clear: () => {
+        groceryCartRef.current = {};
+        setGroceryCart({});
+      },
     }),
     []
   );

@@ -34,6 +34,10 @@ const CouponSelectionScreen = ({
   subtotal,
   entries = [], // Array of cart entries to get all shop IDs
   shopSubtotals = {}, // shopId -> subtotal, computed by the cart (authoritative)
+  // When set, show only this shop's coupons — the cart's per-shop coupon row
+  // opens the sheet already scoped to the shop it sits under. null/undefined
+  // keeps the previous behaviour (every shop in the cart).
+  filterShopId = null,
 }) => {
   const insets = useSafeAreaInsets();
   const [couponsByShop, setCouponsByShop] = useState({}); // shopId -> { shop_name, coupons }
@@ -42,14 +46,17 @@ const CouponSelectionScreen = ({
 
   console.log('[COUPON SCREEN] Rendering with visible:', visible, 'subtotal:', subtotal, 'entries:', entries.length);
 
-  // Extract unique shop IDs from cart entries
+  // Extract unique shop IDs from cart entries. With `filterShopId` set, narrow
+  // to that one shop so the sheet matches the row that opened it.
   const getUniqueShopIds = () => {
     const shopIds = new Set();
     entries.forEach(entry => {
       const sid = entry.item?.shop_id;
       if (sid) shopIds.add(Number(sid));
     });
-    return Array.from(shopIds);
+    const all = Array.from(shopIds);
+    if (filterShopId == null) return all;
+    return all.filter(sid => sid === Number(filterShopId));
   };
 
   // Fetch coupons when screen is opened
@@ -58,7 +65,9 @@ const CouponSelectionScreen = ({
     if (visible) {
       loadCoupons();
     }
-  }, [visible, entries]);
+    // filterShopId matters: reopening the sheet for a different shop must refetch,
+    // otherwise it would still be showing the previous shop's coupons.
+  }, [visible, entries, filterShopId]);
 
   const loadCoupons = async () => {
     if (loading) return;
@@ -180,6 +189,15 @@ const CouponSelectionScreen = ({
     0
   );
 
+  // Shop name for the scoped header. Prefer the fetched group (same source the
+  // cards use); fall back to the cart entries while the fetch is in flight.
+  const filteredShopName =
+    filterShopId == null
+      ? ''
+      : couponsByShop[filterShopId]?.shop_name ||
+        entries.find(e => Number(e.item?.shop_id) === Number(filterShopId))?.item?.shop_name ||
+        '';
+
   return (
     <Modal
       visible={visible}
@@ -199,7 +217,18 @@ const CouponSelectionScreen = ({
               resizeMode="contain"
             />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Available Coupons</Text>
+          {/* Scoped to one shop -> name it, so "from this shop" on each card is
+              unambiguous. Unscoped, the title stays as it was. */}
+          <View style={styles.headerTitleWrap}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              Available Coupons
+            </Text>
+            {!!filteredShopName && (
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                {filteredShopName}
+              </Text>
+            )}
+          </View>
           <View style={{ width: 60 }} />
         </View>
 
@@ -358,10 +387,20 @@ const styles = StyleSheet.create({
     color: TEAL,
     fontWeight: '600',
   },
+  headerTitleWrap: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: wp(2),
+  },
   headerTitle: {
     fontSize: wp(5),
     fontWeight: '700',
     color: '#1A1A1A',
+  },
+  headerSubtitle: {
+    marginTop: 2,
+    fontSize: wp(3.2),
+    color: '#6B7A80',
   },
   scroll: {
     flex: 1,

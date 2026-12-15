@@ -126,6 +126,13 @@ function App() {
 
   const ActiveProfileScreen = profileScreen ? PROFILE_SCREENS[profileScreen] : null;
 
+  // Opening a profile option swaps ProfileScreen out of the tree (the ternary
+  // below), so its ScrollView is destroyed and remounts at the top on the way
+  // back. Park the last offset here and hand it back on remount. A ref, not
+  // state: the value is only read while mounting, and re-rendering App on every
+  // scroll frame would be wasteful.
+  const profileScrollOffset = useRef(0);
+
   const changeTab = (key: TabKey) => {
     setProfileScreen(null);
     setProfileFromHome(false);
@@ -163,6 +170,8 @@ function App() {
 
   const logout = () => {
     clearSession();
+    // The next customer starts at the top of their own profile menu.
+    profileScrollOffset.current = 0;
     setProfileScreen(null);
     setTab('home');
     setCustomer(null);
@@ -305,6 +314,10 @@ function App() {
                     customer={customer}
                     name={customer?.customer_name}
                     phone={customer?.customer_mobile_number}
+                    initialScrollOffset={profileScrollOffset.current}
+                    onScrollOffsetChange={(y: number) => {
+                      profileScrollOffset.current = y;
+                    }}
                     onCustomerUpdate={(updated: any) =>
                       setCustomer((prev: any) => ({ ...prev, ...updated }))
                     }

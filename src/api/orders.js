@@ -43,6 +43,11 @@ export async function getOrderById(customerId, orderId) {
 }
 
 // POST /orderplaced
+//   Coupons: send `coupons: [{ coupon_id, shop_id }]` - one entry per shop whose
+//   coupon is applied. The backend re-validates each against that shop's own
+//   subtotal, recomputes every discount, and stores the combined total in
+//   coupon_amount plus the per-coupon split in coupon_breakdown. The flat
+//   coupon_id / coupon_shop_id fields are still sent for a single-coupon order.
 //   Creates an order. The backend auto-generates order_id, order_date(_time),
 //   vendor_otp and customer_otp, so we only send the cart/customer fields.
 //   body: {
@@ -179,4 +184,34 @@ export async function submitOrderRating({ orderId, shopId, rating, comment = '' 
     throw new Error(data?.message || 'Rating could not be saved');
   }
   return true;
+}
+
+// POST /application_common_api
+//   body: {}
+//   Source (public_mainModel.application_common_apiMdl):
+//     SELECT * FROM application_table WHERE d_in = 0 LIMIT 1
+//   -> { status: 200, data: [ { handling_charges, extra_charge, delivery_fixed_charges,
+//        donation_charges, gst_percentage, rain_surge_charge, ... } ] }
+// The app-wide charge settings. delivery_fixed_charges and donation_charges come back
+// as STRINGS from MySQL, so every field is coerced with Number() here - concatenating
+// them into a total ("20" + 10) is the failure this guards against.
+// Returns zeros when the row is missing so the cart still renders a complete bill.
+export async function getApplicationCommon() {
+  console.log('[ORDERS] getApplicationCommon -> request');
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.applicationCommon}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const data = await res.json();
+  console.log('[ORDERS] getApplicationCommon -> response', data);
+
+  const row = (Array.isArray(data?.data) ? data.data[0] : data?.data) || {};
+  return {
+    handlingCharges: Number(row.handling_charges) || 0,
+    extraCharge: Number(row.extra_charge) || 0,
+    deliveryFixedCharges: Number(row.delivery_fixed_charges) || 0,
+    donationCharges: Number(row.donation_charges) || 0,
+    gstPercentage: Number(row.gst_percentage) || 0, // read but not applied (GST is off)
+  };
 }

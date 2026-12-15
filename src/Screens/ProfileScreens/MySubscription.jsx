@@ -28,9 +28,16 @@ const GREEN = '#22C55E';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// The API sends plain calendar dates ('2026-12-16'). `new Date('2026-12-16')`
+// parses those as UTC midnight and the getters below read local time, which shows
+// the previous day on any device set west of UTC. The parts are split by hand so a
+// delivery date renders as the same calendar day in every device timezone.
 const formatDate = iso => {
   if (!iso) return '—';
-  const d = new Date(iso);
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+  const d = m
+    ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+    : new Date(iso);
   if (isNaN(d.getTime())) return '—';
   return `${WEEKDAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]}`;
 };
@@ -144,6 +151,9 @@ const MySubscription = ({ onBack, customer }) => {
     try {
       const list = await getSubscriptionOrders(customerId);
       setSubs(list);
+      // The details sheet renders from `selectedSub`, so re-point it at the row that
+      // just came back; without this the sheet keeps the pre-pause next delivery date.
+      setSelectedSub(prev => (prev ? list.find(s2 => s2.id === prev.id) || prev : prev));
     } catch (e) {
       console.log('[MySubscription] getSubscriptionOrders error:', e.message);
       setSubs(prev => prev || []);

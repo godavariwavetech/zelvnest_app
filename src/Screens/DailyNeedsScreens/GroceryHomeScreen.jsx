@@ -23,7 +23,13 @@ import CategoryShops from './CategoryShops';
 import GroceryItems from './GroceryItems';
 import ProductDetails from './ProductDetails';
 import { getSubCategories } from '../../api/categories';
-import { getShopList, getItemsList } from '../../api/catalog';
+import {
+  getShopList,
+  getItemsList,
+  getShopListFull,
+  searchAll,
+  getSearchShopIds,
+} from '../../api/catalog';
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
@@ -270,6 +276,74 @@ const GroceryScreen = ({
   const [shopMinimumOrder, setShopMinimumOrder] = useState(0);
   // Search bar state
   const [searchQuery, setSearchQuery] = useState('');
+  // Catalog-wide search results (/search_allitems): shops AND products from every
+  // shop at this location, not just the rails already on screen. `null` = no
+  // search running.
+  const [searchResults, setSearchResults] = useState(null);
+  const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  // Bumped by Retry; the query itself is unchanged, so this is what re-runs the
+  // effect after a failure.
+  const [searchRetry, setSearchRetry] = useState(0);
+  const trimmedQuery = searchQuery.trim();
+  // Below this the API isn't worth calling; the local rail filter still applies.
+  const searchActive = trimmedQuery.length >= 2;
+
+  // Debounced catalog search. Every keystroke would otherwise fire a UNION over
+  // nine tables, so wait for a pause and drop any answer that arrives after the
+  // query has moved on.
+  useEffect(() => {
+    if (!searchActive) {
+      setSearchResults(null);
+      setSearching(false);
+      setSearchFailed(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setSearching(true);
+    setSearchFailed(false);
+    const timer = setTimeout(() => {
+      searchAll(trimmedQuery, LOCATION_ID)
+        .then(async res => {
+          if (cancelled) return;
+          // /search_allitems is not category-scoped, so its shop hits include
+          // food restaurants too. Resolve them all in ONE /getshoplist call
+          // against this tab's category: shops outside it come back empty and
+          // drop out, and the rows that remain carry shop_items_tb_nm — which is
+          // what decides where a tapped shop opens.
+          let shopRows = [];
+          const ids = res.shops.map(s => String(s.id)).filter(Boolean);
+          if (ids.length) {
+            try {
+              const { shops } = await getShopListFull({
+                shopIds: ids.join(','),
+                categoryId: GROCERY_CATEGORY_ID,
+                locationId: LOCATION_ID,
+              });
+              shopRows = shops;
+            } catch (e) {
+              console.log('[GROCERY] search shop resolve error:', e.message);
+            }
+          }
+          if (cancelled) return;
+          setSearchResults({ ...res, shopRows });
+        })
+        .catch(e => {
+          console.log('[GROCERY] searchAll error:', e.message);
+          if (!cancelled) {
+            setSearchResults(null);
+            setSearchFailed(true);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setSearching(false);
+        });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [trimmedQuery, searchActive, searchRetry]);
 
   // Filtered products based on search query
   const getFilteredProducts = (products) => {
@@ -459,7 +533,14 @@ const GroceryScreen = ({
 
   // Water is an exclusive cart: adding a non-water item while water tins are in
   // the cart (or vice versa) prompts to clear first.
-  const guardedAdd = (item, variant) => {
+  //
+  // `onResult` is optional and reports whether the item actually reached the
+  // cart. The clear-cart prompt answers asynchronously, so a return value can't
+  // carry that outcome — callers that need to act on a successful add (the water
+  // Instant flow, which then opens the cart) pass this instead. It is NOT called
+  // when the customer cancels the prompt: cancelling is a deliberate choice, not
+  // a failure, and must leave the existing cart untouched and nothing navigated.
+  const guardedAdd = (item, variant, onResult) => {
     const incomingWater = (item.category || '') === 'Water';
     const entries = Object.values(cart);
     const conflict = entries.some(
@@ -475,14 +556,17 @@ const GroceryScreen = ({
             text: 'OK',
             onPress: () => {
               onClear && onClear();
-              onAdd && onAdd(item, variant);
+              const added = onAdd ? onAdd(item, variant) : false;
+              onResult && onResult(!!added);
             },
           },
         ],
       );
-    } else {
-      onAdd && onAdd(item, variant);
+      return undefined;
     }
+    const added = onAdd ? onAdd(item, variant) : false;
+    onResult && onResult(!!added);
+    return added;
   };
 
   // --- Variant (quantity) selection for multi-quantity products ---------------
@@ -545,6 +629,54 @@ const GroceryScreen = ({
     setShowCategoryShops(true);
   };
 
+  // CategoryShops picks the screen a tapped shop opens by matching its TITLE
+  // ('water' -> WaterTins, 'meat' -> MeatShopItems, else ShopItems). A search
+  // result has no category label, so derive one from the shop's own items table
+  // — otherwise a water plant called "Sri Aqua" would open as a plain item grid
+  // and lose the tin / water-type picker.
+  const titleForItemsTable = table => {
+    const t = String(table || '').toLowerCase();
+    if (t.includes('water')) return 'Water Store';
+    if (t.includes('meat')) return 'Meat';
+    return '';
+  };
+
+  // Search hit -> the existing CategoryShops listing, the same route a category
+  // tap takes. Nothing new is navigated to; only the shop ids differ.
+  const openShopHit = hit => {
+    const row = (searchResults?.shopRows || []).find(
+      s => String(s.shop_id) === String(hit.id),
+    );
+    setSelectedCategoryTitle(titleForItemsTable(row?.shop_items_tb_nm) || hit.name);
+    setSelectedShopIds(String(hit.id));
+    setSelectedShopCategoryId(GROCERY_CATEGORY_ID);
+    setShowCategoryShops(true);
+  };
+
+  // A product hit answers "who sells this": /getsearchshoplist maps the item
+  // name + its table to the shops carrying it, then the same listing opens on
+  // just those shops.
+  const openProductHit = async hit => {
+    try {
+      const { shopIds, categoryId } = await getSearchShopIds({
+        tableName: hit.tableName,
+        searchText: hit.name,
+        locationId: LOCATION_ID,
+      });
+      if (!shopIds) {
+        Alert.alert('Not available', `No shop near you is selling ${hit.name} right now.`);
+        return;
+      }
+      setSelectedCategoryTitle(hit.name);
+      setSelectedShopIds(shopIds);
+      setSelectedShopCategoryId(categoryId ?? GROCERY_CATEGORY_ID);
+      setShowCategoryShops(true);
+    } catch (e) {
+      console.log('[GROCERY] openProductHit error:', e.message);
+      Alert.alert('Search failed', 'Could not open this product. Please try again.');
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeContainer} edges={['bottom']}>
       <View style={styles.content}>
@@ -563,21 +695,124 @@ const GroceryScreen = ({
         />
       </View>
 
-      {/* Colored strip is only half the banner height; the banner (next sibling)
-          is pulled up over it so it sits 50% inside the strip and 50% below. */}
-      <View style={styles.bannerContainer} />
-      {/* Promo banners from the backend; tapping one opens products with no
-          category selected. Falls back to the bundled EVERYDAY ESSENTIALS
-          banner while the API loads or if none exist for this location. */}
-      {mainBanners.length > 0 && (
-        <View style={styles.bannerFloat}>
-          <BannerCarousel
-            banners={mainBanners}
-            imageStyle={styles.banner}
-            onPress={() => openProducts(null)}
-            dotColor={TEAL}
-          />
+      {/* SEARCH RESULTS — shops and products from the whole catalog
+          (/search_allitems), not just the rails below. Drawn as an overlay over
+          the browse content rather than replacing it, so the modals further down
+          stay mounted and the page layout is untouched when the query clears. */}
+      {searchActive && (
+        <View style={styles.searchOverlay}>
+          {searching && !searchResults ? (
+            <LoadingState color={TEAL} style={styles.loader} />
+          ) : searchFailed ? (
+            <ErrorState
+              message="Could not search right now."
+              onRetry={() => setSearchRetry(n => n + 1)}
+            />
+          ) : (
+            /* A plain View, not a ScrollView: this screen already sits inside
+               HomeScreen's ScrollView and nesting another vertical one breaks
+               scrolling. */
+            <View style={styles.searchOverlayContent}>
+              {/* Shops */}
+              {!!searchResults?.shopRows?.length && (
+                <>
+                  <Text style={styles.searchSectionTitle}>
+                    Shops ({searchResults.shopRows.length})
+                  </Text>
+                  {searchResults.shopRows.map(row => (
+                    <TouchableOpacity
+                      key={`shop-${row.shop_id}`}
+                      style={styles.searchRow}
+                      activeOpacity={0.7}
+                      onPress={() => openShopHit({ id: row.shop_id, name: row.shop_name })}
+                    >
+                      {row.shop_image ? (
+                        <Image source={{ uri: row.shop_image }} style={styles.searchThumb} />
+                      ) : (
+                        <View style={styles.searchThumbFallback}>
+                          <Text style={styles.searchThumbGlyph}>🏪</Text>
+                        </View>
+                      )}
+                      <View style={styles.searchRowText}>
+                        <Text style={styles.searchRowName} numberOfLines={1}>
+                          {row.shop_name}
+                        </Text>
+                        <Text style={styles.searchRowMeta} numberOfLines={1}>
+                          {row.shop_address || 'Shop'}
+                        </Text>
+                      </View>
+                      <Text style={styles.searchRowChevron}>›</Text>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
+
+              {/* Products */}
+              {!!searchResults?.products?.length && (
+                <>
+                  <Text style={styles.searchSectionTitle}>
+                    Products ({searchResults.products.length})
+                  </Text>
+                  {searchResults.products.map(hit => (
+                    <TouchableOpacity
+                      key={`item-${hit.tableName}-${hit.id}`}
+                      style={styles.searchRow}
+                      activeOpacity={0.7}
+                      onPress={() => openProductHit(hit)}
+                    >
+                      {hit.image ? (
+                        <Image source={{ uri: hit.image }} style={styles.searchThumb} />
+                      ) : (
+                        <View style={styles.searchThumbFallback}>
+                          <Text style={styles.searchThumbGlyph}>🛒</Text>
+                        </View>
+                      )}
+                      <View style={styles.searchRowText}>
+                        <Text style={styles.searchRowName} numberOfLines={1}>
+                          {hit.name}
+                        </Text>
+                        <Text style={styles.searchRowMeta} numberOfLines={1}>
+                          {hit.tagline}
+                        </Text>
+                      </View>
+                      <Text style={styles.searchRowChevron}>›</Text>
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
+
+              {/* Nothing matched. The search covers shops and products; the
+                  category hits the API also returns are not listed here. */}
+              {!searching &&
+                !searchResults?.shopRows?.length &&
+                !searchResults?.products?.length && (
+                  <EmptyState message={`No shops or products match "${trimmedQuery}".`} />
+                )}
+            </View>
+          )}
         </View>
+      )}
+
+      {/* Browse artwork, hidden while a search is showing its results. */}
+      {!searchActive && (
+        <>
+          {/* Colored strip is only half the banner height; the banner (next sibling)
+              is pulled up over it so it sits 50% inside the strip and 50% below. */}
+          <View style={styles.bannerContainer} />
+          {/* Promo banners from the backend; tapping one opens products with no
+              category selected. Falls back to the bundled EVERYDAY ESSENTIALS
+              banner while the API loads or if none exist for this location. */}
+          {mainBanners.length > 0 && (
+            <View style={styles.bannerFloat}>
+              <BannerCarousel
+                banners={mainBanners}
+                imageStyle={styles.banner}
+                onPress={() => openProducts(null)}
+                dotColor={TEAL}
+              />
+            </View>
+          )}
+        </>
       )}
 
       {/* Everyday Essentials products (demo.jpeg) */}
@@ -630,7 +865,9 @@ const GroceryScreen = ({
         onNavigateToWishlist={onOpenProfileScreen}
       />
 
-      {loading ? (
+      {/* The browse rails. Hidden while a search is active — the results list
+          above replaces them, so the page isn't two competing answers. */}
+      {searchActive ? null : loading ? (
         // Still fetching. Nothing is shown in place of the live data.
         <LoadingState color={TEAL} style={styles.loader} />
       ) : (
@@ -926,6 +1163,73 @@ const styles = StyleSheet.create({
     paddingVertical: hp('14%'),
     alignItems: 'center',
     justifyContent: 'center',
+  },
+
+  // ---- Catalog search results (shops + products) ----
+  searchOverlay: {
+    backgroundColor: '#FFFFFF',
+    minHeight: hp('40%'),
+  },
+  searchOverlayContent: {
+    paddingHorizontal: wp('4%'),
+    paddingTop: hp('1.5%'),
+    paddingBottom: hp('4%'),
+  },
+  searchSectionTitle: {
+    fontSize: wp('3.6%'),
+    fontWeight: '800',
+    color: '#6B7A80',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginTop: hp('1.5%'),
+    marginBottom: hp('1%'),
+  },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E6EEF1',
+    paddingVertical: hp('1.2%'),
+    paddingHorizontal: wp('3%'),
+    marginBottom: hp('1.1%'),
+  },
+  searchThumb: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: 10,
+    backgroundColor: '#F1F5F7',
+  },
+  searchThumbFallback: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: 10,
+    backgroundColor: '#F1F5F7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  searchThumbGlyph: {
+    fontSize: wp('5%'),
+  },
+  searchRowText: {
+    flex: 1,
+    marginLeft: wp('3%'),
+  },
+  searchRowName: {
+    fontSize: wp('4%'),
+    fontWeight: '700',
+    color: '#15323B',
+  },
+  searchRowMeta: {
+    marginTop: 2,
+    fontSize: wp('3.2%'),
+    color: '#8A9AA0',
+  },
+  searchRowChevron: {
+    fontSize: wp('5.5%'),
+    color: TEAL,
+    marginLeft: wp('2%'),
   },
 
   // ---- Banner (unchanged) ----

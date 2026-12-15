@@ -56,8 +56,8 @@ const PauseDelivery = ({ visible, onClose, nextDelivery = '—', subscriptionId,
       Alert.alert(
         'Delivery Paused',
         result?.next_delivery_date
-          ? `Your next delivery is now on ${result.next_delivery_date}.`
-          : 'Your next delivery has been paused.',
+          ? `Paused for ${pauseFor.label}. Deliveries resume automatically on ${result.next_delivery_date}.`
+          : `Paused for ${pauseFor.label}. Deliveries resume automatically afterwards.`,
       );
       onClose && onClose();
     } catch (e) {
@@ -108,7 +108,8 @@ const PauseDelivery = ({ visible, onClose, nextDelivery = '—', subscriptionId,
               <Text style={styles.infoIconText}>i</Text>
             </View>
             <Text style={styles.infoText}>
-              You can pause a delivery only at least 1 day before the scheduled date.
+              You can pause a delivery only before 12 AM (midnight) on its delivery
+              date. Your subscription resumes automatically after the paused days.
             </Text>
           </View>
 

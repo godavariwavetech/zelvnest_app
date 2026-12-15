@@ -65,11 +65,16 @@ export async function getSubscriptionOrders(customerId) {
 // POST /pause_subscription
 //   body: { customer_id, id, pause_days }   (pause_days: 1..7)
 //   Source (public_mainModel.pause_subscriptionMdl): validates the subscription is
-//   active and at least 1 day before the next delivery, then pushes the next
-//   delivery date ahead by pause_days.
+//   active, is not already paused, and that IST "now" is still before 00:00 IST on
+//   next_delivery_date (SUB_PAUSE_CUTOFF_HOURS), then skips pause_days calendar days
+//   by pushing next_delivery_date ahead by that many days. Deliveries resume on their
+//   own: the dashboard generator only picks rows whose next_delivery_date is due, so
+//   no resume call is needed and subscription_status stays 0 throughout.
+//   pause_from = first skipped day, pause_until = last skipped day (pause_from + N - 1).
 //   -> success { status: 200, data: { next_delivery_date, pause_from, pause_until } }
-//      failure { status: 4xx/5xx, msg: '...' }  (e.g. "You can pause a delivery only
-//      at least 1 day before the scheduled date")
+//      (pause_subscriptionCtrl unwraps the row, so `data` is an object, not an array)
+//      failure { status: 4xx/5xx, msg: '...' }  (e.g. "Pause time is over for your
+//      next delivery. You can pause only before 12 AM on the delivery date")
 // Throws an Error carrying the backend message on failure.
 export async function pauseSubscription({ customerId, id, pauseDays }) {
   const payload = { customer_id: customerId, id, pause_days: pauseDays };

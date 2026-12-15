@@ -1,0 +1,105 @@
+diff --cc src/Screens/DailyNeedsScreens/WaterTins.jsx
+index 1f28ff3,19c8420..0000000
+--- a/src/Screens/DailyNeedsScreens/WaterTins.jsx
++++ b/src/Screens/DailyNeedsScreens/WaterTins.jsx
+@@@ -491,34 -559,66 +573,59 @@@ const WaterTins = ({ visible, onClose,
+                      // user checks out via DailyNeedsCart (/orderplaced). Carry the
+                      // backend identifiers so the order row lands on the correct
+                      // water shop/item/category and shows up in OrdersScreen.
+-                     if (onAddToCart && selectedItem && selectedQtyIndex !== null) {
+-                       onAddToCart({
+-                         id: `water-${store?.shop_id}-${selectedItem.item_name}-${selectedQtyIndex}`,
+-                         name: selectedItem.item_name,
+-                         sub: `${name} • ${selectedQuantity.measurement_type || '10L'}`,
+-                         price,
+-                         mrp,
+-                         image: selectedItem.item_image ? { uri: selectedItem.item_image } : tinImg,
+-                         category: 'Water',
+-                         quantity: selectedQuantity.measurement_type || '10L',
+-                         deliveryType: 'instant',
+-                         deliverySlot: selectedSlot,
+-                         // Backend identifiers for /orderplaced (sub_orders_items_t).
+-                         item_id: selectedQuantity.id,
+-                         // The chosen tin type, so the cart checks its backend
+-                         // availability (availability_status) like every other line.
+-                         quantities: [selectedQuantity],
+-                         item_image: selectedItem.item_image || '',
+-                         item_description: selectedItem.item_description || '',
+-                         category_id: selectedItem.category_id,
+-                         category_name: selectedItem.category_name || 'daily essentials',
+-                         sub_category_id: selectedItem.sub_category_id,
+-                         sub_category_name: selectedItem.sub_category_name || 'waterplant',
+-                         shop_id: store?.shop_id ?? selectedItem.shop_id,
+-                         filter_one: selectedItem.filter_one || '',
+-                         admin_percentage: selectedItem.admin_percentage,
+-                       });
+++
++                     //
++                     // The parent (CategoryShops.handleWaterAddToCart) owns what
++                     // happens next: it reuses the shared cart's clear-cart
++                     // confirmation, closes this sheet and opens DailyNeedsCart.
++                     // This used to close the modal whether or not anything was
++                     // added, so a missing selection or an unwired cart looked
++                     // exactly like a working tap that did nothing.
+++                    // Validate selection before adding to cart.
++                     if (!selectedItem || selectedQtyIndex === null || !selectedQuantity) {
++                       Alert.alert(
++                         'Select a water tin',
++                         'Please choose a tin and its water type before continuing.',
++                       );
++                       return;
++                     }
+++
++                     if (typeof onAddToCart !== 'function') {
++                       Alert.alert(
++                         'Instant delivery unavailable',
++                         'The cart is not available from this screen. Please go back and open the store again.',
++                       );
++                       return;
+                      }
+++
+++                    // Add the selected water tin to the daily-needs cart.
++                     onAddToCart({
++                       id: `water-${store?.shop_id}-${selectedItem.item_name}-${selectedQtyIndex}`,
+ -                      // The cart row shows this name and nothing else identifying
+ -                      // the variant, and Normal Water / Cooling Water share one
+ -                      // item_name — without the suffix the two are
+ -                      // indistinguishable in the cart and on the placed order.
+ -                      // The backend resolves the line by item_id, and its
+ -                      // name-matching fallback strips a trailing "(...)", so the
+ -                      // suffix is safe on both paths.
++                       name: `${selectedItem.item_name} (${selectedWaterType})`,
++                       sub: `${name} • ${selectedQuantity.measurement_type || '10L'}`,
++                       price,
++                       mrp,
++                       image: selectedItem.item_image ? { uri: selectedItem.item_image } : tinImg,
++                       category: 'Water',
++                       quantity: selectedQuantity.measurement_type || '10L',
++                       deliveryType: 'instant',
++                       deliverySlot: selectedSlot,
+ -                      // Backend identifiers for /orderplaced (sub_orders_items_t).
++                       item_id: selectedQuantity.id,
+++                      quantities: [selectedQuantity],
++                       item_image: selectedItem.item_image || '',
++                       item_description: selectedItem.item_description || '',
++                       category_id: selectedItem.category_id,
++                       category_name: selectedItem.category_name || 'daily essentials',
++                       sub_category_id: selectedItem.sub_category_id,
++                       sub_category_name: selectedItem.sub_category_name || 'waterplant',
++                       shop_id: store?.shop_id ?? selectedItem.shop_id,
+ -                      // DailyNeedsCart groups by shop_id but HEADS each group with
+ -                      // item.shop_name, falling back to `Shop ${shop_id}` — so a
+ -                      // line without it reads "Shop 88". Every other screen that
+ -                      // fills the cart carries these two (MeatShopItems, MeatItems,
+ -                      // GroceryItems); water was the only one that didn't.
+ -                      // shop_id above is untouched and stays the grouping / order key.
++                       shop_name: name,
++                       shop_image: store?.shop_image || '',
++                       filter_one: selectedItem.filter_one || '',
++                       water_type: selectedWaterType,
++                       admin_percentage: selectedItem.admin_percentage,
++                     });
+++
+                      setDeliveryTypeModal(false);
+                    }
+                  }}

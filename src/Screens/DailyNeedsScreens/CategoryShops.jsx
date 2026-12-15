@@ -10,6 +10,7 @@ import {
   TextInput,
   Modal,
   StatusBar,
+  Alert,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,7 +23,11 @@ import { getShopListFull, getItemsList } from '../../api/catalog';
 import ShopItems from './ShopItems';
 import MeatShopItems from './MeatShopItems';
 import WaterTins from './WaterTins';
+
 import { isShopClosed } from '../../utils/availability';
+
+import DailyNeedsCart from './DailyNeedsCart';
+
 
 const backIcon = require('../../assets/icons/back.png');
 const heartIcon = require('../../assets/icons/heart.png');
@@ -133,10 +138,16 @@ const CategoryShops = ({
   const [filters, setFilters] = useState([]);
   // Tapped shop -> opens its items screen (null = none open).
   const [selectedShop, setSelectedShop] = useState(null);
+  // Water tins check out through the shared Daily Needs cart. ShopItems and
+  // MeatShopItems each render their own; the water route (WaterTins) had none,
+  // so an Instant add landed in the cart with no way to see or place it.
+  const [cartOpen, setCartOpen] = useState(false);
   // Search query for filtering shops
   const [searchQuery, setSearchQuery] = useState('');
-  // Shop items for search (loaded from API when needed)
+  // Items of this listing's shops, keyed by shop_items_tb_nm. Populated lazily
+  // the first time a search runs, and reused for every keystroke after that.
   const [shopItems, setShopItems] = useState({});
+  const [itemsLoading, setItemsLoading] = useState(false);
   // Check if this is a meat category
   const isWaterplant = (title || '').toLowerCase().includes('water');
   const isMeat = (title || '').toLowerCase().includes('meat');
@@ -182,12 +193,43 @@ const CategoryShops = ({
     setRefreshKey(key => key + 1);
   };
 
-  const shops = apiShops || [];
+  // Memoised so its identity is stable across renders. `apiShops || []` built a
+  // fresh array every render, which re-ran every memo and effect keyed on it —
+  // including the item-search fetch below, on every single render.
+  const shops = useMemo(() => apiShops || [], [apiShops]);
 
   // Open the tapped shop's items; also notify the parent if it wants to know.
   const openShop = shop => {
     setSelectedShop(shop);
     onSelectShop && onSelectShop(shop);
+  };
+
+  // Cart lines, in the shape DailyNeedsCart expects (same derivation ShopItems
+  // and MeatShopItems use off the shared grocery cart).
+  const cartEntries = Object.values(cart || {});
+
+  // Instant water delivery: WaterTins hands the chosen tin over here. `onAdd`
+  // (GroceryHomeScreen's guardedAdd) owns the "cart has other items -> clear?"
+  // confirmation, so it is reused as-is rather than duplicated — it reports the
+  // outcome through the third argument, and stays silent if the customer
+  // cancels the prompt (cart untouched, nothing opened). Mirrors
+  // WaterStores.handleAddToCart: close the tins sheet, then open the cart.
+  const handleWaterAddToCart = waterItem => {
+    if (typeof onAdd !== 'function') {
+      Alert.alert('Could not add to cart', 'The cart is unavailable on this screen. Please go back and try again.');
+      return;
+    }
+    onAdd(waterItem, undefined, added => {
+      if (!added) {
+        Alert.alert(
+          'Could not add to cart',
+          'This water tin could not be added to your cart. It may no longer be available — please refresh and try again.',
+        );
+        return;
+      }
+      setSelectedShop(null);
+      setCartOpen(true);
+    });
   };
 
   // Only the filters that apply to the tapped shop (its id is in the filter's
@@ -196,32 +238,121 @@ const CategoryShops = ({
     ? filters.filter(f => f.shopIds.includes(String(selectedShop.shop_id)))
     : [];
 
-  // Search through shops and their items
+  const query = searchQuery.toLowerCase().trim();
+  // Below 2 characters the item fetch isn't worth making; shop name/area
+  // matching still applies from the first character.
+  const itemSearchActive = query.length >= 2;
+
+  // The item tables behind this listing. Shops in one subcategory normally share
+  // a single shop_items_tb_nm, so this is almost always one table — and
+  // /getitemslist with shop_id 0 returns every shop's rows from it in ONE call
+  // (see getitemslistMdl's "all shops" sentinel).
+  const itemTables = useMemo(
+    () => [...new Set(shops.map(s => s.shop_items_tb_nm).filter(Boolean))],
+    [shops],
+  );
+
+  // Items are fetched lazily on the first search, not on open: the listing
+  // itself doesn't need them, and loading every shop's catalogue up front would
+  // slow down simply browsing shops.
+  useEffect(() => {
+    if (!visible || !itemSearchActive || !itemTables.length) return undefined;
+    const missing = itemTables.filter(t => !shopItems[t]);
+    if (!missing.length) return undefined;
+
+    let cancelled = false;
+    setItemsLoading(true);
+    Promise.all(
+      missing.map(table =>
+        getItemsList(table, 0)
+          .then(list => ({ table, list: Array.isArray(list) ? list : [] }))
+          .catch(e => {
+            console.log('[CategoryShops] item search load error for %s: %s', table, e.message);
+            return { table, list: [] };
+          }),
+      ),
+    )
+      .then(results => {
+        if (cancelled) return;
+        setShopItems(prev => {
+          const next = { ...prev };
+          results.forEach(r => {
+            next[r.table] = r.list;
+          });
+          return next;
+        });
+      })
+      .finally(() => {
+        if (!cancelled) setItemsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, itemSearchActive, itemTables, shopItems]);
+
+  // Items in THIS listing's shops whose name matches the query, expanded to one
+  // entry per (item, shop) pair. getitemslistCtrl groups rows by item_name, and
+  // with shop_id 0 a single group can span several shops — so the shop comes
+  // from each variant, not from the group.
+  const matchingItems = useMemo(() => {
+    if (!itemSearchActive || !shops.length) return [];
+    const shopById = new Map(shops.map(s => [String(s.shop_id), s]));
+    const out = [];
+    const seen = new Set();
+
+    itemTables.forEach(table => {
+      (shopItems[table] || []).forEach(group => {
+        const name = String(group.item_name || '');
+        if (!name.toLowerCase().includes(query)) return;
+        const variants = Array.isArray(group.quantities) && group.quantities.length
+          ? group.quantities
+          : [{ id: null, shop_id: group.shop_id }];
+        variants.forEach(v => {
+          const sid = String(v.shop_id ?? group.shop_id ?? '');
+          const shop = shopById.get(sid);
+          // Only shops that are actually in this listing.
+          if (!shop) return;
+          const key = `${table}-${sid}-${name}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          out.push({
+            key,
+            name,
+            image: group.item_image || '',
+            measurement: v.measurement_type || '',
+            price: parseInt(v.selling_price, 10) || 0,
+            shop,
+          });
+        });
+      });
+    });
+    return out;
+  }, [itemSearchActive, query, shopItems, itemTables, shops]);
+
+  // Shops matching by their own name/area, PLUS the shops that carry a matching
+  // item — searching "chicken" should surface the shop selling it even when the
+  // shop's own name says nothing about chicken.
   const filteredShops = useMemo(() => {
-    if (!searchQuery.trim() || !shops.length) {
-      return shops;
-    }
+    if (!query || !shops.length) return shops;
 
-    const query = searchQuery.toLowerCase().trim();
-    const filtered = [];
-
-    // First, filter shops by name/area
-    const matchingShops = shops.filter(shop => {
+    const byName = shops.filter(shop => {
       const shopName = (shop.name || '').toLowerCase();
       const shopArea = (shop.area || '').toLowerCase();
       return shopName.includes(query) || shopArea.includes(query);
     });
 
-    // Add shops that match by name/area
-    filtered.push(...matchingShops);
+    const ids = new Set(byName.map(s => String(s.shop_id)));
+    const byItem = [];
+    matchingItems.forEach(hit => {
+      const sid = String(hit.shop.shop_id);
+      if (ids.has(sid)) return;
+      ids.add(sid);
+      byItem.push(hit.shop);
+    });
 
-    // Then, check if any items in shops match the query
-    // For now, we'll just include shops that were already matched by name/area
-    // A full implementation would load all shop items and search through them
-    // but that's expensive, so we keep it simple to shop name/area search
-
-    return filtered.length > 0 ? filtered : [];
-  }, [searchQuery, shops]);
+    return [...byName, ...byItem];
+  }, [query, shops, matchingItems]);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
@@ -282,6 +413,46 @@ const CategoryShops = ({
           showsVerticalScrollIndicator={false}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         >
+          {/* Matching items, above the shops. The search used to cover shop
+              name/area only, so an item a shop sells was unfindable here. */}
+          {itemSearchActive && !!matchingItems.length && (
+            <>
+              <Text style={styles.searchSectionTitle}>
+                Items ({matchingItems.length})
+              </Text>
+              {matchingItems.map(hit => (
+                <TouchableOpacity
+                  key={hit.key}
+                  style={styles.itemHitRow}
+                  activeOpacity={0.7}
+                  onPress={() => openShop(hit.shop)}
+                >
+                  {hit.image ? (
+                    <Image source={{ uri: hit.image }} style={styles.itemHitThumb} resizeMode="cover" />
+                  ) : (
+                    <Image source={shopPlaceholder} style={styles.itemHitThumb} resizeMode="cover" />
+                  )}
+                  <View style={styles.itemHitText}>
+                    <Text style={styles.itemHitName} numberOfLines={1}>
+                      {hit.name}
+                      {!!hit.measurement && (
+                        <Text style={styles.itemHitMeasure}> · {hit.measurement}</Text>
+                      )}
+                    </Text>
+                    {/* Which shop sells it — the reason this section exists. */}
+                    <Text style={styles.itemHitShop} numberOfLines={1}>
+                      {hit.shop.name}
+                    </Text>
+                  </View>
+                  {hit.price > 0 && <Text style={styles.itemHitPrice}>₹{hit.price}</Text>}
+                </TouchableOpacity>
+              ))}
+              <Text style={styles.searchSectionTitle}>
+                Shops ({filteredShops.length})
+              </Text>
+            </>
+          )}
+
           {filteredShops.map((item, i) => (
             <View key={item.id}>
               <ShopRow item={item} onPress={openShop} />
@@ -289,11 +460,24 @@ const CategoryShops = ({
             </View>
           ))}
           {apiShops == null && <Text style={styles.statusText}>Loading…</Text>}
-          {apiShops != null && filteredShops.length === 0 && (
-            <Text style={styles.statusText}>
-              {searchQuery ? 'No shops found matching your search.' : 'No shops available for this category.'}
-            </Text>
-          )}
+          {/* Still fetching the catalogue for the first search on this listing. */}
+          {apiShops != null &&
+            itemSearchActive &&
+            itemsLoading &&
+            filteredShops.length === 0 &&
+            matchingItems.length === 0 && (
+              <Text style={styles.statusText}>Searching items…</Text>
+            )}
+          {apiShops != null &&
+            !itemsLoading &&
+            filteredShops.length === 0 &&
+            matchingItems.length === 0 && (
+              <Text style={styles.statusText}>
+                {searchQuery
+                  ? 'No shops or items found matching your search.'
+                  : 'No shops available for this category.'}
+              </Text>
+            )}
         </ScrollView>
 
         {/* Tapped shop -> open WaterTins for waterplant, MeatShopItems for meat, ShopItems for others */}
@@ -302,7 +486,7 @@ const CategoryShops = ({
             visible={!!selectedShop}
             store={selectedShop}
             onClose={() => setSelectedShop(null)}
-            onAddToCart={onAdd}
+            onAddToCart={handleWaterAddToCart}
             customer={customer}
           />
         ) : isMeat ? (
@@ -332,6 +516,24 @@ const CategoryShops = ({
             customer={customer}
             location={location}
             categoryName={title}
+          />
+        )}
+
+        {/* Checkout for the water route only. ShopItems / MeatShopItems each
+            render their own DailyNeedsCart, so this must not be added for them
+            or the cart would be mounted twice. Rendered outside the branch
+            above so it stays up after the tins sheet closes. */}
+        {isWaterplant && (
+          <DailyNeedsCart
+            visible={cartOpen}
+            onClose={() => setCartOpen(false)}
+            entries={cartEntries}
+            onInc={onAdd}
+            onDec={onDec}
+            onRemove={onRemove}
+            customer={customer}
+            location={location}
+            categoryId={2}
           />
         )}
       </View>
@@ -445,6 +647,59 @@ const styles = StyleSheet.create({
     color: '#888',
     fontSize: 14,
     marginTop: hp('6%'),
+  },
+
+  // ---- Item search hits (shown above the shops while searching) ----
+  searchSectionTitle: {
+    fontSize: wp('3.4%'),
+    fontWeight: '800',
+    color: '#6B7A80',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+    marginTop: hp('1.4%'),
+    marginBottom: hp('0.8%'),
+  },
+  itemHitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E6EEF1',
+    paddingVertical: hp('1.1%'),
+    paddingHorizontal: wp('3%'),
+    marginBottom: hp('1%'),
+  },
+  itemHitThumb: {
+    width: wp('12%'),
+    height: wp('12%'),
+    borderRadius: 10,
+    backgroundColor: '#F1F5F7',
+  },
+  itemHitText: {
+    flex: 1,
+    marginLeft: wp('3%'),
+  },
+  itemHitName: {
+    fontSize: wp('3.9%'),
+    fontWeight: '700',
+    color: '#15323B',
+    textTransform: 'capitalize',
+  },
+  itemHitMeasure: {
+    fontWeight: '500',
+    color: '#8A9AA0',
+  },
+  itemHitShop: {
+    marginTop: 2,
+    fontSize: wp('3.2%'),
+    color: '#0E7C9D',
+  },
+  itemHitPrice: {
+    fontSize: wp('4%'),
+    fontWeight: '800',
+    color: '#15323B',
+    marginLeft: wp('2%'),
   },
   row: {
     flexDirection: 'row',

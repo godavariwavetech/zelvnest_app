@@ -86,7 +86,7 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
                     {active && <View style={styles.checkboxDot} />}
                   </View>
                   <Text style={[styles.filterName, active && styles.filterNameActive]}>
-                    {idx === 0 ? (item.filter_one || 'Normal Water') : 'Cooling Water'}
+                    {qty.water_type || 'Water type unavailable'}
                   </Text>
                   {!!qty.measurement_type && (
                     <Text style={[styles.filterMeasure, active && styles.filterMeasureActive]}>
@@ -94,7 +94,7 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
                     </Text>
                   )}
                   <Text style={[styles.filterPrice, active && styles.filterPriceActive]}>
-                    ₹{parseInt(qty.selling_price) || (idx === 0 ? 50 : 60)}
+                    ₹{parseInt(qty.selling_price, 10) || 0}
                   </Text>
                 </TouchableOpacity>
               );
@@ -129,7 +129,11 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
 const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
   const insets = useSafeAreaInsets();
 
-  const [selectedItem, setSelectedItem] = useState(null);
+  // Every tin the shop sells. getitemslistCtrl groups the flat rows by item_name,
+  // so one entry per tin type ("normal tin", "premium tin") and its `quantities`
+  // hold that tin's water-type variants.
+  const [items, setItems] = useState([]);
+  const [selectedTinIndex, setSelectedTinIndex] = useState(null);
   const [selectedQtyIndex, setSelectedQtyIndex] = useState(null);
   const [tinSelected, setTinSelected] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -154,7 +158,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
 
   useEffect(() => {
     if (visible) {
-      setSelectedItem(null);
+      setItems([]);
+      setSelectedTinIndex(null);
       setSelectedQtyIndex(null);
       setTinSelected(false);
     }
@@ -187,7 +192,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
   // Load water item from API when screen opens
   useEffect(() => {
     if (!visible || !store) {
-      setSelectedItem(null);
+      setItems([]);
+      setSelectedTinIndex(null);
       return;
     }
     
@@ -214,14 +220,19 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
         
         if (!Array.isArray(list) || list.length === 0) {
           console.log('[WaterTins] No items returned from API');
+          setItems([]);
+          setSelectedTinIndex(null);
           setLoading(false);
           return;
         }
 
-        // Take the first item (normal water tin)
-        const item = list[0];
-        console.log('[WaterTins] Loaded item:', item);
-        setSelectedItem(item);
+        // Keep every tin. This used to take list[0] only, which silently dropped
+        // "premium tin" (and any other tin the shop sells) before it ever rendered.
+        console.log('[WaterTins] Loaded tins:', list.length, list);
+        setItems(list);
+        // Auto-select when there is nothing to choose between.
+        setSelectedTinIndex(list.length === 1 ? 0 : null);
+        setSelectedQtyIndex(null);
         setLoading(false);
       })
       .catch(e => {
@@ -246,9 +257,38 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
     setRefreshKey(key => key + 1);
   };
 
+  // Derived from the tin the user picked, so the rest of the screen keeps working
+  // off `selectedItem` exactly as before.
+  const selectedItem = selectedTinIndex != null ? items[selectedTinIndex] || null : null;
   const selectedQuantity = selectedItem?.quantities?.[selectedQtyIndex] || null;
+  // The backend validates tin_type against ['Normal','Premium'] and stores item_name
+  // as "<tin_type> Tin", so derive it from the group's name rather than its position.
+  const selectedTinType = /premium/i.test(selectedItem?.item_name || '') ? 'Premium' : 'Normal';
+  // 'Normal Water' / 'Cooling Water', taken only from the row itself. Deliberately
+  // left null when the API omits the field: defaulting it to 'Normal Water' is what
+  // made every Cooling Water row read, and get stored, as Normal Water.
+  const selectedWaterType = selectedQuantity?.water_type || null;
   const price = selectedQuantity ? parseInt(selectedQuantity.selling_price) : 0;
   const mrp = selectedQuantity ? parseInt(selectedQuantity.actual_price) : price;
+
+  const handleSelectTinIndex = index => {
+    setSelectedTinIndex(prev => {
+      if (prev !== index) setSelectedQtyIndex(null);
+      return index;
+    });
+    setTinSelected(false);
+  };
+
+  // The backend requires water_type ('Normal Water' / 'Cooling Water') and stores it on
+  // the order/subscription, so a variant without it must not be sent at all.
+  const ensureWaterType = () => {
+    if (selectedWaterType) return true;
+    Alert.alert(
+      'Water type unavailable',
+      'This water tin is missing its water type, so it cannot be ordered yet. Please refresh and try again.',
+    );
+    return false;
+  };
 
   const handleSelectTin = () => {
     setTinSelected(true);
@@ -325,17 +365,58 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
             <View style={styles.loaderWrap}>
               <ActivityIndicator size="large" color={TEAL} />
             </View>
-          ) : selectedItem ? (
-            <View style={styles.tinRow}>
-              <TinCard
-                item={selectedItem}
-                tinSelected={tinSelected}
-                selectedQtyIndex={selectedQtyIndex}
-                onSelectQty={setSelectedQtyIndex}
-                onSelectTin={handleSelectTin}
-                source={{ table_name: store?.shop_items_tb_nm, shop_id: store?.shop_id }}
-              />
-            </View>
+          ) : items.length ? (
+            <>
+              {/* Pick the tin first; its water types appear inside the chosen card. */}
+              {items.length > 1 && (
+                <View style={styles.tinPicker}>
+                  {items.map((tin, idx) => {
+                    const active = selectedTinIndex === idx;
+                    const prices = (tin.quantities || [])
+                      .map(q => parseInt(q.selling_price, 10))
+                      .filter(n => !isNaN(n));
+                    const from = prices.length ? Math.min(...prices) : null;
+                    return (
+                      <TouchableOpacity
+                        key={tin.item_name || idx}
+                        style={[styles.tinPickerChip, active && styles.tinPickerChipActive]}
+                        activeOpacity={0.8}
+                        onPress={() => handleSelectTinIndex(idx)}
+                      >
+                        <Text
+                          style={[styles.tinPickerName, active && styles.tinPickerNameActive]}
+                          numberOfLines={1}
+                        >
+                          {tin.item_name}
+                        </Text>
+                        {from != null && (
+                          <Text
+                            style={[styles.tinPickerPrice, active && styles.tinPickerPriceActive]}
+                          >
+                            from ₹{from}
+                          </Text>
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              )}
+
+              {selectedItem ? (
+                <View style={styles.tinRow}>
+                  <TinCard
+                    item={selectedItem}
+                    tinSelected={tinSelected}
+                    selectedQtyIndex={selectedQtyIndex}
+                    onSelectQty={setSelectedQtyIndex}
+                    onSelectTin={handleSelectTin}
+                    source={{ table_name: store?.shop_items_tb_nm, shop_id: store?.shop_id }}
+                  />
+                </View>
+              ) : (
+                <Text style={styles.emptyText}>Select a tin to see its water types</Text>
+              )}
+            </>
           ) : (
             <Text style={styles.emptyText}>No water items available</Text>
           )}
@@ -482,6 +563,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
                 style={styles.deliveryModalBtn}
                 activeOpacity={0.85}
                 onPress={() => {
+                  if (!ensureWaterType()) return;
                   if (selectedDeliveryType === 'subscribe') {
                     // Navigate to delivery frequency screen
                     setDeliveryTypeModal(false);
@@ -491,34 +573,59 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
                     // user checks out via DailyNeedsCart (/orderplaced). Carry the
                     // backend identifiers so the order row lands on the correct
                     // water shop/item/category and shows up in OrdersScreen.
-                    if (onAddToCart && selectedItem && selectedQtyIndex !== null) {
-                      onAddToCart({
-                        id: `water-${store?.shop_id}-${selectedItem.item_name}-${selectedQtyIndex}`,
-                        name: selectedItem.item_name,
-                        sub: `${name} • ${selectedQuantity.measurement_type || '10L'}`,
-                        price,
-                        mrp,
-                        image: selectedItem.item_image ? { uri: selectedItem.item_image } : tinImg,
-                        category: 'Water',
-                        quantity: selectedQuantity.measurement_type || '10L',
-                        deliveryType: 'instant',
-                        deliverySlot: selectedSlot,
-                        // Backend identifiers for /orderplaced (sub_orders_items_t).
-                        item_id: selectedQuantity.id,
-                        // The chosen tin type, so the cart checks its backend
-                        // availability (availability_status) like every other line.
-                        quantities: [selectedQuantity],
-                        item_image: selectedItem.item_image || '',
-                        item_description: selectedItem.item_description || '',
-                        category_id: selectedItem.category_id,
-                        category_name: selectedItem.category_name || 'daily essentials',
-                        sub_category_id: selectedItem.sub_category_id,
-                        sub_category_name: selectedItem.sub_category_name || 'waterplant',
-                        shop_id: store?.shop_id ?? selectedItem.shop_id,
-                        filter_one: selectedItem.filter_one || '',
-                        admin_percentage: selectedItem.admin_percentage,
-                      });
+
+                    //
+                    // The parent (CategoryShops.handleWaterAddToCart) owns what
+                    // happens next: it reuses the shared cart's clear-cart
+                    // confirmation, closes this sheet and opens DailyNeedsCart.
+                    // This used to close the modal whether or not anything was
+                    // added, so a missing selection or an unwired cart looked
+                    // exactly like a working tap that did nothing.
+                    // Validate selection before adding to cart.
+                    if (!selectedItem || selectedQtyIndex === null || !selectedQuantity) {
+                      Alert.alert(
+                        'Select a water tin',
+                        'Please choose a tin and its water type before continuing.',
+                      );
+                      return;
                     }
+
+                    if (typeof onAddToCart !== 'function') {
+                      Alert.alert(
+                        'Instant delivery unavailable',
+                        'The cart is not available from this screen. Please go back and open the store again.',
+                      );
+                      return;
+                    }
+
+                    // Add the selected water tin to the daily-needs cart.
+                    onAddToCart({
+                      id: `water-${store?.shop_id}-${selectedItem.item_name}-${selectedQtyIndex}`,
+                      name: `${selectedItem.item_name} (${selectedWaterType})`,
+                      sub: `${name} • ${selectedQuantity.measurement_type || '10L'}`,
+                      price,
+                      mrp,
+                      image: selectedItem.item_image ? { uri: selectedItem.item_image } : tinImg,
+                      category: 'Water',
+                      quantity: selectedQuantity.measurement_type || '10L',
+                      deliveryType: 'instant',
+                      deliverySlot: selectedSlot,
+                      item_id: selectedQuantity.id,
+                      quantities: [selectedQuantity],
+                      item_image: selectedItem.item_image || '',
+                      item_description: selectedItem.item_description || '',
+                      category_id: selectedItem.category_id,
+                      category_name: selectedItem.category_name || 'daily essentials',
+                      sub_category_id: selectedItem.sub_category_id,
+                      sub_category_name: selectedItem.sub_category_name || 'waterplant',
+                      shop_id: store?.shop_id ?? selectedItem.shop_id,
+                      shop_name: name,
+                      shop_image: store?.shop_image || '',
+                      filter_one: selectedItem.filter_one || '',
+                      water_type: selectedWaterType,
+                      admin_percentage: selectedItem.admin_percentage,
+                    });
+
                     setDeliveryTypeModal(false);
                   }
                 }}
@@ -540,8 +647,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
             // Canonical values the backend expects ('Normal'/'Premium' tin,
             // 'Normal Water'/'Cooling Water'); the backend stores item_name as
             // "<tin_type> Tin", so this shows as "Normal Tin"/"Premium Tin".
-            tinType: selectedQtyIndex === 0 ? 'Normal' : 'Premium',
-            waterType: selectedQtyIndex === 0 ? 'Normal Water' : 'Cooling Water',
+            tinType: selectedTinType,
+            waterType: selectedWaterType,
             deliverySlot: selectedSlot || '10 AM - 11 AM',
             deliveryAddress: store?.address || 'D.No 12-34, Locality',
             price,
@@ -672,6 +779,45 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: wp('4%'),
     marginTop: hp('1%'),
+  },
+  // Tin type chips, shown only when the shop sells more than one tin.
+  tinPicker: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: wp('4%'),
+    marginTop: hp('1%'),
+  },
+  tinPickerChip: {
+    minWidth: wp('36%'),
+    paddingVertical: hp('1.1%'),
+    paddingHorizontal: wp('4%'),
+    marginRight: wp('2.5%'),
+    marginBottom: hp('1%'),
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: '#D6E9F0',
+    backgroundColor: '#FFFFFF',
+  },
+  tinPickerChipActive: {
+    borderColor: TEAL,
+    backgroundColor: '#EAF6FA',
+  },
+  tinPickerName: {
+    fontSize: wp('3.6%'),
+    fontWeight: '700',
+    color: '#334155',
+    textTransform: 'capitalize',
+  },
+  tinPickerNameActive: {
+    color: TEAL,
+  },
+  tinPickerPrice: {
+    marginTop: hp('0.3%'),
+    fontSize: wp('3.1%'),
+    color: '#64748B',
+  },
+  tinPickerPriceActive: {
+    color: TEAL,
   },
   tinCard: {
     width: '100%',

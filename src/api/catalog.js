@@ -108,3 +108,100 @@ export async function getItemsList(shopItemsTbNm, shopId) {
   // Host-preserving resolver: keep external CDN hosts, swap only localhost.
   return list.map(it => ({ ...it, item_image: resolveBannerImageUrl(it.item_image) }));
 }
+
+// ---------------------------------------------------------------------------
+// Catalog-wide search
+//
+// The backend already answers "shops and products" in ONE query
+// (public_mainModel.search_allitemsmdl): it UNIONs item_name across the item
+// tables, shop_name from shop_list_t, and the category / sub-category names,
+// tagging each row with search_type. Before this the app only filtered the few
+// rails already on screen, so anything outside them was unfindable.
+//
+// NOTE (backend): the UNION covers food, electronics, gifts & toys,
+// home & apparel, kitchen & pooja, meat, pet store and pharmacy — it does NOT
+// include the grocery, water, fruits/desserts or medicine item tables, so those
+// products cannot be found until those blocks are added server-side.
+
+// search_type values as the backend emits them (strings).
+export const SEARCH_TYPE = {
+  PRODUCT: '1',
+  SHOP: '2',
+  CATEGORY: '3',
+  SUB_CATEGORY: '4',
+};
+
+// POST /search_allitems  body: { searchterm, location_id }
+//   -> { shops: [...], products: [...], categories: [...], subCategories: [...] }
+// Rows are returned pre-split by search_type so callers don't repeat the
+// filtering, with images resolved the same way every other catalog call does.
+export async function searchAll(searchTerm, locationId = DEFAULT_LOCATION_ID) {
+  const term = String(searchTerm || '').trim();
+  const empty = { shops: [], products: [], categories: [], subCategories: [] };
+  if (!term) return empty;
+
+  const payload = { searchterm: term, location_id: locationId };
+  console.log('[CATALOG] searchAll -> request', payload);
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.searchAllItems}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+
+  const list = Array.isArray(data?.data) ? data.data : [];
+  console.log('[CATALOG] searchAll -> %d row(s) for "%s"', list.length, term);
+
+  const rows = list.map(r => ({
+    id: r.id,
+    name: r.search_text || '',
+    image: resolveBannerImageUrl(r.search_image),
+    tagline: r.search_tagline || '',
+    tableName: r.table_name || '',
+    type: String(r.search_type),
+  }));
+
+  return {
+    shops: rows.filter(r => r.type === SEARCH_TYPE.SHOP),
+    products: rows.filter(r => r.type === SEARCH_TYPE.PRODUCT),
+    categories: rows.filter(r => r.type === SEARCH_TYPE.CATEGORY),
+    subCategories: rows.filter(r => r.type === SEARCH_TYPE.SUB_CATEGORY),
+  };
+}
+
+// POST /getsearchshoplist  body: { table_name, search_text, location_id }
+// Resolves a PRODUCT hit to the shops that actually carry it.
+//   -> { shopIds: '12,34', categoryId: 2 }  (empty shopIds when none)
+export async function getSearchShopIds(
+  { tableName, searchText, locationId = DEFAULT_LOCATION_ID },
+) {
+  const payload = {
+    table_name: tableName,
+    search_text: searchText,
+    location_id: locationId,
+  };
+  console.log('[CATALOG] getSearchShopIds -> request', payload);
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.getSearchShopList}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  console.log('[CATALOG] getSearchShopIds -> response', data);
+
+  const rows = Array.isArray(data?.data) ? data.data : [];
+  // The query groups by item_name, so several rows can come back for one search
+  // term. Merge every shop id and de-duplicate.
+  const ids = new Set();
+  let categoryId = null;
+  rows.forEach(r => {
+    String(r.shop_ids || '')
+      .split(',')
+      .map(s => s.trim())
+      .filter(s => /^\d+$/.test(s))
+      .forEach(s => ids.add(s));
+    if (categoryId == null && r.category_id != null) categoryId = Number(r.category_id);
+  });
+
+  return { shopIds: Array.from(ids).join(','), categoryId };
+}
