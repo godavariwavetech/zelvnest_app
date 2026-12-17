@@ -117,7 +117,7 @@ export async function pauseSubscription({ customerId, id, pauseDays }) {
 //           item_price, actualitem_price? }
 //     tin_type:      'Normal' | 'Premium'
 //     water_type:    'Normal Water' | 'Cooling Water'
-//     delivery_slot: '10 AM - 11 AM' | '1 PM - 3 PM'
+//     delivery_slot: one of the slots from /get_subscription_slots
 //     timeline_id:   subscription_timeline.id (delivery frequency)
 //   Source (public_mainModel.change_subscriptionMdl): rejects if changed within the
 //   last month, else updates tin/water/frequency/slot/price.
@@ -174,17 +174,18 @@ export async function getSubscriptionHistory(customerId, id) {
 }
 
 // POST /get_subscription_slots
-//   body: { location_id }
-//   Source (public_mainCtrl.get_subscription_slotsCtrl): the subscription option
-//   set configured for this location.
-//   -> { status: 200, data: { slots: ['10 AM - 11 AM', ...], tin_types: ['Normal', ...],
+//   body: { location_id, current_slot? }
+//   Source (public_mainModel.get_subscription_slotsMdl): the active slots in
+//   slot_timings_t. current_slot is added when it is an old fixed slot the
+//   subscription may keep.
+//   -> { status: 200, data: { slots: ['06PM - 07PM', ...], tin_types: ['Normal', ...],
 //        water_types: ['Normal Water', ...], max_pause_days, pause_min_days_before,
 //        change_allowed_once_per, book_in_advance_hours } }
 // NOTE: `data` here is an OBJECT, not an array (unlike the other calls in this
 // file). Returns null when the backend sends nothing usable, so callers can
 // show an error state rather than substituting their own option lists.
-export async function getSubscriptionSlots(locationId) {
-  const payload = { location_id: locationId };
+export async function getSubscriptionSlots(locationId, currentSlot) {
+  const payload = { location_id: locationId, current_slot: currentSlot };
   console.log('[SUBSCRIPTION] getSubscriptionSlots -> request', payload);
   const res = await fetch(`${BASE_URL}${ENDPOINTS.getSubscriptionSlots}`, {
     method: 'POST',

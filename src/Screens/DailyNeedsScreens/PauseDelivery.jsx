@@ -33,7 +33,7 @@ const PAUSE_OPTIONS = [
   { label: '1 week', days: 7 },
 ];
 
-const PauseDelivery = ({ visible, onClose, nextDelivery = '—', subscriptionId, customerId, onPaused }) => {
+const PauseDelivery = ({ visible, onClose, nextDelivery = '—', subscriptionId, customerId, onPaused, onFailed }) => {
   const insets = useSafeAreaInsets();
   const [pauseFor, setPauseFor] = useState(PAUSE_OPTIONS[0]);
   const [open, setOpen] = useState(false);
@@ -62,6 +62,8 @@ const PauseDelivery = ({ visible, onClose, nextDelivery = '—', subscriptionId,
       onClose && onClose();
     } catch (e) {
       Alert.alert('Could not pause', e.message || 'Please try again.');
+      // Refused usually means the screen is out of date (already paused, cutoff passed).
+      if (onFailed) onFailed();
     } finally {
       setLoading(false);
     }

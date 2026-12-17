@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Modal,
+  AppState,
 } from 'react-native';
 import {
   widthPercentageToDP as wp,
@@ -172,6 +173,19 @@ const MySubscription = ({ onBack, customer }) => {
     load();
   }, [load]);
 
+  // Status and cutoff change at midnight, so refetch when the app is reopened.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') load();
+    });
+    return () => sub.remove();
+  }, [load]);
+
+  const openSub = item => {
+    setSelectedSub(item);
+    load();
+  };
+
   return (
     <View style={styles.root}>
       <LinearGradient
@@ -204,7 +218,7 @@ const MySubscription = ({ onBack, customer }) => {
           {subs.length === 0 ? (
             <View style={styles.center}><Text style={styles.emptyText}>You have no subscriptions yet.</Text></View>
           ) : subs.map(item => (
-            <SubscriptionCard key={item.id} item={item} onPress={setSelectedSub} />
+            <SubscriptionCard key={item.id} item={item} onPress={openSub} />
           ))}
         </ScrollView>
       )}
@@ -222,6 +236,7 @@ const MySubscription = ({ onBack, customer }) => {
             customer={customer}
             navigation={{ goBack: () => setSelectedSub(null) }}
             onPaused={load}
+            onRefresh={load}
             onChanged={load}
           />
         )}

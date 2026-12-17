@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -41,7 +41,7 @@ const formatDate = iso => {
   return `${WEEKDAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]}`;
 };
 
-const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onChanged }) => {
+const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onChanged, onRefresh }) => {
   const insets = useSafeAreaInsets();
   // Pause Next Delivery / Change Subscription / Delivery History sheets.
   const [showPause, setShowPause] = useState(false);
@@ -56,6 +56,17 @@ const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onC
   // Fields updated live after a successful "Change Subscription".
   const [overrides, setOverrides] = useState({});
   const paused = status === 'Paused';
+
+  // Show what the backend returned whenever the row is fetched again; useState above
+  // only reads the first one.
+  const { nextDelivery: rowNext, status: rowStatus, canPause: rowCanPause, pauseUntil: rowPauseUntil } =
+    subscription || {};
+  useEffect(() => {
+    setNextDelivery(rowNext || '—');
+    setStatus(rowStatus || 'Active');
+    setCanPause(rowCanPause ?? true);
+    setPauseUntil(rowPauseUntil || null);
+  }, [rowNext, rowStatus, rowCanPause, rowPauseUntil]);
 
   // Real subscription passed from the activation/list flow; fall back to
   // placeholders for any missing field so the card always renders. `overrides`
@@ -235,6 +246,7 @@ const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onC
         subscriptionId={subscriptionId}
         customerId={customerId}
         onPaused={handlePaused}
+        onFailed={onRefresh}
       />
 
       {/* Change Subscription sheet */}
@@ -248,6 +260,7 @@ const SubscriptionDetails = ({ navigation, subscription, customer, onPaused, onC
           waterType: subscriptionData.waterType,
           deliveryFrequency: subscriptionData.deliveryFrequency,
           deliverySlot: subscriptionData.deliverySlot,
+          price: subscriptionData.price,
         }}
         customer={customer}
         onChanged={handleChanged}

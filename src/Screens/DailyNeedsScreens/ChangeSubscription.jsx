@@ -31,7 +31,7 @@ const TEAL = '#0E7C9D';
 // /get_subscription_slots for this location. The helpers below are PRESENTATION
 // only — they turn a backend value into the label the design shows.
 const tinLabelOf = key => `${key} Tin`;
-const slotLabelOf = value => (/^\s*1\s*PM/i.test(String(value)) ? 'Evening' : 'Morning');
+const slotLabelOf = value => (/^\s*\d{1,2}(:\d{2})?\s*PM/i.test(String(value)) ? 'Evening' : 'Morning');
 // The design shows an en-dash; the backend expects the hyphen form it sent us.
 const slotTimeOf = value => String(value).replace(/\s*-\s*/, ' – ');
 
@@ -49,15 +49,13 @@ const TIN_PRICES = {
 
 // Normalise an incoming tin/slot value to our keys.
 const tinKeyOf = tin => (String(tin || '').toLowerCase().includes('premium') ? 'Premium' : 'Normal');
-const slotValueOf = slot =>
-  /even|1\s*pm|1 pm - 3/i.test(String(slot || '')) ? '1 PM - 3 PM' : '10 AM - 11 AM';
 
 const ChangeSubscription = ({ visible, onClose, subscription, customer, onChanged }) => {
   const insets = useSafeAreaInsets();
 
   const [tinKey, setTinKey] = useState('Normal');
   const [waterType, setWaterType] = useState('Normal Water');
-  const [slotValue, setSlotValue] = useState('10 AM - 11 AM');
+  const [slotValue, setSlotValue] = useState(null);
   const [timelines, setTimelines] = useState([]);
   const [timelineId, setTimelineId] = useState(null);
   const [freqOpen, setFreqOpen] = useState(false);
@@ -69,12 +67,21 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
 
   const subscriptionId = subscription?.id;
   const customerId = customer?.customer_id ?? subscription?.customer_id;
+  // Plain values: `subscription` is a new object on every parent render, and depending
+  // on it would reset the customer's choices while the sheet is open.
+  const {
+    tinType: currentTin,
+    waterType: currentWater,
+    deliverySlot: currentSlot,
+    deliveryFrequency: currentFrequency,
+    location_id: locationId,
+  } = subscription || {};
 
   // Seed the selections from the current subscription whenever the sheet opens.
   useEffect(() => {
     if (!visible) return undefined;
-    setTinKey(tinKeyOf(subscription?.tinType));
-    setSlotValue(slotValueOf(subscription?.deliverySlot));
+    setTinKey(tinKeyOf(currentTin));
+    setSlotValue(currentSlot || null);
     setFreqOpen(false);
 
     let cancelled = false;
@@ -82,14 +89,14 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
       .then(list => {
         if (cancelled) return;
         setTimelines(list);
-        const match = list.find(t => t.timeline === subscription?.deliveryFrequency);
+        const match = list.find(t => t.timeline === currentFrequency);
         setTimelineId((match || list[0])?.id ?? null);
       })
       .catch(e => console.log('[ChangeSubscription] getSubscriptionTimeline error:', e.message));
     return () => {
       cancelled = true;
     };
-  }, [visible, subscription]);
+  }, [visible, subscriptionId, currentTin, currentSlot, currentFrequency]);
 
   // Tin / water / slot choices for this location, from the backend.
   useEffect(() => {
@@ -97,7 +104,7 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
     let cancelled = false;
     setOptions(null);
     setOptionsError(false);
-    getSubscriptionSlots(subscription?.location_id || DEFAULT_LOCATION_ID)
+    getSubscriptionSlots(locationId || DEFAULT_LOCATION_ID, currentSlot)
       .then(cfg => {
         if (cancelled) return;
         if (!cfg) {
@@ -108,8 +115,8 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
         // Keep the current subscription's water type when the backend still
         // offers it, else take the first option it does offer.
         setWaterType(prev =>
-          cfg.waterTypes.includes(subscription?.waterType)
-            ? subscription.waterType
+          cfg.waterTypes.includes(currentWater)
+            ? currentWater
             : cfg.waterTypes.includes(prev)
             ? prev
             : cfg.waterTypes[0] || '',
@@ -122,14 +129,19 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
     return () => {
       cancelled = true;
     };
-  }, [visible, subscription, optionsKey]);
+  }, [visible, subscriptionId, currentWater, currentSlot, locationId, optionsKey]);
 
   const tinTypes = options?.tinTypes || [];
   const waterTypes = options?.waterTypes || [];
   const slots = options?.slots || [];
 
   const selectedTimeline = timelines.find(t => t.id === timelineId);
-  const price = TIN_PRICES[tinKey]?.[waterType] ?? 0;
+  // The plan the customer already has keeps its own price; the backend does the same.
+  const priceOf = (tin, water) =>
+    tin === tinKeyOf(currentTin) && water === currentWater && Number(subscription?.price) > 0
+      ? Number(subscription.price)
+      : TIN_PRICES[tin]?.[water] ?? 0;
+  const price = priceOf(tinKey, waterType);
 
   const handleUpdate = async () => {
     if (loading) return;
@@ -139,6 +151,10 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
     }
     if (!timelineId) {
       Alert.alert('Select frequency', 'Please choose a delivery frequency.');
+      return;
+    }
+    if (!slots.includes(slotValue)) {
+      Alert.alert('Select delivery slot', 'Please choose an available delivery slot.');
       return;
     }
     setLoading(true);
@@ -249,7 +265,7 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
                         >
                           <Checkbox checked={checked} />
                           <Text style={styles.waterLabel}>{w}</Text>
-                          <Text style={styles.waterPrice}>₹{TIN_PRICES[tin.key]?.[w] ?? 0}</Text>
+                          <Text style={styles.waterPrice}>₹{priceOf(tin.key, w)}</Text>
                         </TouchableOpacity>
                       );
                     })}
@@ -304,6 +320,13 @@ const ChangeSubscription = ({ visible, onClose, subscription, customer, onChange
 
           {/* Delivery slot */}
           <Text style={styles.sectionTitle}>Delivery Slot</Text>
+          {options !== null && !slots.includes(slotValue) && (
+            <Text style={styles.slotNotice}>
+              {slots.length
+                ? 'Your current slot is no longer available. Please choose another.'
+                : 'No delivery slots available right now.'}
+            </Text>
+          )}
           <View style={styles.slotRow}>
             {slots.map(slotRaw => {
               const s = {
@@ -504,7 +527,8 @@ const styles = StyleSheet.create({
   dropdownItemTextActive: { color: TEAL, fontWeight: '700' },
 
   // ---- Slots ----
-  slotRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  slotNotice: { fontSize: 12.5, color: '#6B7280', marginBottom: 10 },
+  slotRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
   slotCard: {
     width: '48.5%',
     backgroundColor: '#FFFFFF',
