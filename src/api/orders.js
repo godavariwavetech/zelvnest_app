@@ -67,24 +67,39 @@ export async function getOrderById(customerId, orderId) {
 //       item_description, saving_price, shop_id, filter_one, rack_code,
 //       measurement_type } ]
 //   }
+//   client_request_id: repeated when the same cart is retried, so the backend can
+//   return the first order instead of creating a second one.
 //   -> { status: 200, id, order_id, order_date, order_date_time }
+//   -> { status: 4xx|500, code, message }   (message is written for the customer)
+// Throws an Error with `code`: the backend's code, 'NETWORK' when no answer came
+// back (the order may or may not exist), or 'SERVER_ERROR'.
 export async function placeOrder(payload) {
   console.log('[ORDERS] placeOrder -> request', payload);
-  const res = await fetch(`${BASE_URL}${ENDPOINTS.orderPlaced}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  console.log('[ORDERS] placeOrder -> response', data);
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}${ENDPOINTS.orderPlaced}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (e) {
+    const err = new Error(e?.message || 'Network request failed');
+    err.code = 'NETWORK';
+    throw err;
+  }
+  // A crashed or proxied server answers with an HTML page, not JSON.
+  const data = await res.json().catch(() => null);
+  console.log('[ORDERS] placeOrder -> response', data || `HTTP ${res.status}, not JSON`);
 
   if (data?.status !== 200) {
-    const err = new Error(data?.message || 'Order could not be placed');
+    const err = new Error(data?.message || data?.msg || 'Order could not be placed');
+    err.code = data?.code || (data?.status === 400 ? 'REJECTED' : 'SERVER_ERROR');
     // 409 = the server's availability check rejected one or more lines
     // (switched off, outside its time window, or its shop is closed).
     // data.unavailable_items: [{ item_name, reason: 'unavailable' | 'shop_closed' | 'not_found' | 'empty' }]
     if (data?.status === 409) {
       err.unavailable = true;
+      err.code = 'ITEMS_UNAVAILABLE';
       err.items = Array.isArray(data.unavailable_items) ? data.unavailable_items : [];
     }
     throw err;

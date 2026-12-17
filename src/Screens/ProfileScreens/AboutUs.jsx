@@ -22,7 +22,7 @@ const AboutUs = ({ onBack }) => (
       {/* Brand */}
       <View style={styles.brandCard}>
         <Text style={styles.brandName}>
-          Zel<Text style={{ color: '#2E8B4A' }}>V</Text>Nest
+          Zel<Text style={{ color: '#2E8B4A' }}> V </Text>Nest
         </Text>
         <Text style={styles.tagline}>Your neighbourhood delivered.</Text>
       </View>
@@ -30,7 +30,7 @@ const AboutUs = ({ onBack }) => (
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Who We Are</Text>
         <Text style={styles.paragraph}>
-          ZelVNest is a hyperlocal delivery app that brings daily essentials and freshly
+          Zel V Nest is a hyperlocal delivery app that brings daily essentials and freshly
           prepared food from trusted neighbourhood shops straight to your home. We partner
           with local grocery stores, restaurants and bakeries to make everyday shopping
           simple, fast and reliable.
@@ -59,7 +59,7 @@ const AboutUs = ({ onBack }) => (
       <View style={styles.metaCard}>
         <Text style={styles.metaText}>App Version 1.0.0</Text>
         <Text style={styles.metaText}>Made with ❤️ in Rajahmundry, India</Text>
-        <Text style={styles.metaText}>© 2026 ZelVNest. All rights reserved.</Text>
+        <Text style={styles.metaText}>© 2026 Zel V Nest. All rights reserved.</Text>
       </View>
     </ScrollView>
   </View>

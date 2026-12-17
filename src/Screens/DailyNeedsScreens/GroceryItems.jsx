@@ -63,7 +63,7 @@ const SORTERS = {
 // expect. Pricing comes from the first/cheapest variant; the full `quantities`
 // list is kept so the details screen can show a size picker. rating/price/mrp
 // must be numbers (UI calls .toFixed / .toLocaleString), so coerce defensively.
-const toProductCard = it => {
+export const toProductCard = it => {
   const q = (it.quantities && it.quantities[0]) || {};
   const price = Number(q.selling_price) || 0;
   const mrp = Number(q.actual_price) || price;

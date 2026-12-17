@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,8 @@ import {
   Modal,
   Share,
   Linking,
+  Alert,
+  ActivityIndicator,
 } from 'react-native';
 import {
   widthPercentageToDP as wp,
@@ -18,6 +20,13 @@ import {
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLanguage, LANGUAGES } from '../../context/LanguageContext';
+import {
+  canClearCache,
+  clearAppCache,
+  formatCacheSize,
+  getCacheSize,
+  refreshCachedData,
+} from '../../utils/appCache';
 
 const backIcon = require('../../assets/icons/back.png');
 const TEAL = '#0E7C9D';
@@ -78,6 +87,51 @@ const Settings = ({ onBack }) => {
   const [langOpen, setLangOpen] = useState(false);
   const currentLang = LANGUAGES.find(l => l.code === lang) || LANGUAGES[0];
 
+  // Clear Cache: real size on the row, confirm, then clear behind a blocking spinner.
+  const [cacheSize, setCacheSize] = useState(null);
+  const [clearing, setClearing] = useState(false);
+  const clearingRef = useRef(false);
+
+  const loadCacheSize = useCallback(() => {
+    if (!canClearCache) return;
+    getCacheSize()
+      .then(setCacheSize)
+      .catch(e => console.log('[SETTINGS] cache size error:', e.message));
+  }, []);
+  useEffect(loadCacheSize, [loadCacheSize]);
+
+  const runClearCache = async () => {
+    // A ref, so a second tap is ignored even before the spinner has rendered.
+    if (clearingRef.current) return;
+    clearingRef.current = true;
+    setClearing(true);
+    let cleared = false;
+    try {
+      await clearAppCache();
+      cleared = true;
+    } catch (e) {
+      console.log('[SETTINGS] clear cache error:', e.message);
+    }
+    clearingRef.current = false;
+    setClearing(false);
+    loadCacheSize();
+    if (cleared) {
+      // In the background: being offline must not turn a cleared cache into a failure.
+      refreshCachedData();
+      Alert.alert(t('settings.clearCache'), t('settings.clearCache.success'));
+    } else {
+      Alert.alert(t('settings.clearCache.errorTitle'), t('settings.clearCache.error'));
+    }
+  };
+
+  const confirmClearCache = () => {
+    if (clearingRef.current) return;
+    Alert.alert(t('settings.clearCache.title'), t('settings.clearCache.message'), [
+      { text: t('settings.clearCache.cancel'), style: 'cancel' },
+      { text: t('settings.clearCache'), style: 'destructive', onPress: runClearCache },
+    ]);
+  };
+
   // Share the app's Play Store link through the system share sheet.
   const shareApp = () => {
     Share.share({ message: `${t('settings.shareMessage')} ${PLAY_STORE_URL}` }).catch(() => {});
@@ -129,8 +183,14 @@ const Settings = ({ onBack }) => {
             divider
             onPress={() => setLangOpen(true)}
           />
-          <LinkRow label={t('settings.country')} value={t('settings.india')} divider />
-          <LinkRow label={t('settings.clearCache')} value="12.4 MB" divider />
+          {canClearCache && (
+            <LinkRow
+              label={t('settings.clearCache')}
+              value={formatCacheSize(cacheSize)}
+              divider
+              onPress={confirmClearCache}
+            />
+          )}
           <LinkRow label={t('settings.version')} value="1.0.0" />
         </View>
 
@@ -143,6 +203,16 @@ const Settings = ({ onBack }) => {
 
         <Text style={styles.footer}>Zel V Nest v1.0.0</Text>
       </ScrollView>
+
+      {/* Clearing cache: blocks the screen (and the back button) until it finishes. */}
+      <Modal visible={clearing} transparent animationType="fade" onRequestClose={() => {}}>
+        <View style={styles.busyOverlay}>
+          <View style={styles.busyCard}>
+            <ActivityIndicator size="large" color={TEAL} />
+            <Text style={styles.busyText}>{t('settings.clearCache.progress')}</Text>
+          </View>
+        </View>
+      </Modal>
 
       {/* Language picker */}
       <Modal
@@ -259,6 +329,25 @@ const styles = StyleSheet.create({
   chevron: {
     fontSize: wp('6%'),
     color: '#9FB4BA',
+  },
+  busyOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  busyCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: hp('3%'),
+    paddingHorizontal: wp('8%'),
+    alignItems: 'center',
+  },
+  busyText: {
+    marginTop: hp('1.5%'),
+    fontSize: wp('3.9%'),
+    fontWeight: '600',
+    color: '#1A2A2E',
   },
   sheetOverlay: {
     flex: 1,

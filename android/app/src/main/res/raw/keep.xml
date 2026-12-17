@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- order_chime is looked up by name at runtime (src/services/push.js), so the
+     release build's resource shrinker would otherwise remove it. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@raw/order_chime" />

@@ -53,7 +53,7 @@ const FAQS = [
   },
   {
     q: 'What are the delivery hours?',
-    a: 'We deliver every day from 8:00 AM to 10:00 PM within our serviceable areas.',
+    a: 'We deliver every day from 7:00 AM to 10:00 PM within our serviceable areas.',
   },
   {
     q: 'How do I cancel an order?',
@@ -126,7 +126,7 @@ const HelpSupport = ({ onBack }) => {
           </View>
         ))}
 
-        <Text style={styles.footer}>ZelVNest • We usually reply within a few minutes.</Text>
+        <Text style={styles.footer}>Zel V Nest • We usually reply within a few minutes.</Text>
       </ScrollView>
     </View>
   );

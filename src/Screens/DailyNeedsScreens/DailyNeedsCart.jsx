@@ -22,6 +22,7 @@ import CouponSelectionScreen from './CouponSelectionScreen';
 import ProductDetails from './ProductDetails';
 import { getItemsList, getShopListFull } from '../../api/catalog';
 import { placeOrder, getApplicationCommon } from '../../api/orders';
+import { orderErrorAlert } from '../../utils/orderErrors';
 import { getAddresses } from '../../api/address';
 import { getSubCategories } from '../../api/categories';
 import { USER_LAT, USER_LNG, DEFAULT_LOCATION_ID } from '../../api/config';
@@ -545,6 +546,11 @@ const DailyNeedsCart = ({
   const [orderPlaced, setOrderPlaced] = useState(false);
   // True while the /orderplaced request is in flight (disables the button).
   const [placing, setPlacing] = useState(false);
+  // The same lock, effective immediately: `placing` only blocks taps after a
+  // re-render. It stays on after a success until the confirmation is closed.
+  const placingRef = useRef(false);
+  // { cart, id } of the last attempt: the id is reused while the order is the same.
+  const orderRequestRef = useRef(null);
   // Payment method for the order. Defaults to COD; the PAYMENT BY dropdown also
   // offers Online. Sent as order_lst_t.payment_type.
   const [paymentType, setPaymentType] = useState('COD');
@@ -783,6 +789,7 @@ const DailyNeedsCart = ({
 
   // Always reset the success screen when the cart is dismissed, so it reopens on the cart.
   const handleClose = () => {
+    if (orderPlaced) placingRef.current = false;
     setOrderPlaced(false);
     onClose && onClose();
   };
@@ -795,6 +802,10 @@ const DailyNeedsCart = ({
     packingCharge: 0,
     minimumOrder: 0,
   });
+  // 'loading' | 'ready' | 'failed'. The charges above read 0 until they are loaded,
+  // so an order must not go out before that.
+  const [shopChargesState, setShopChargesState] = useState('loading');
+  const [appChargesState, setAppChargesState] = useState('loading');
 
   // --- App-wide charges (application_table via /application_common_api) ----------
   // Used for the delivery/handling/extra charges of a MULTI-shop cart, and for the
@@ -812,9 +823,14 @@ const DailyNeedsCart = ({
     let cancelled = false;
     getApplicationCommon()
       .then(cfg => {
-        if (!cancelled) setAppCharges(cfg);
+        if (cancelled) return;
+        setAppCharges(cfg);
+        setAppChargesState('ready');
       })
-      .catch(e => console.log('[CART] application charges error:', e?.message));
+      .catch(e => {
+        console.log('[CART] application charges error:', e?.message);
+        if (!cancelled) setAppChargesState('failed');
+      });
     return () => {
       cancelled = true;
     };
@@ -836,6 +852,7 @@ const DailyNeedsCart = ({
       return undefined;
     }
     let cancelled = false;
+    setShopChargesState('loading');
     getShopListFull({
       shopIds: chargeShopId,
       categoryId: chargeCategoryId,
@@ -843,6 +860,7 @@ const DailyNeedsCart = ({
     })
       .then(({ shops }) => {
         if (cancelled) return;
+        setShopChargesState('ready');
         const shop = shops.find(s => String(s.shop_id) === String(chargeShopId)) || shops[0];
         if (!shop) return;
         setShopCharges({
@@ -851,7 +869,10 @@ const DailyNeedsCart = ({
           minimumOrder: Number(shop.minimum_order) || 0,
         });
       })
-      .catch(e => console.log('[CART] shop charges error:', e?.message));
+      .catch(e => {
+        console.log('[CART] shop charges error:', e?.message);
+        if (!cancelled) setShopChargesState('failed');
+      });
     return () => {
       cancelled = true;
     };
@@ -1106,7 +1127,7 @@ const DailyNeedsCart = ({
   // flip to the confirmation screen and clear the cart. The order then shows up
   // in OrdersScreen (getorderlist) because it's a real order_lst_t row.
   const handlePlaceOrder = async () => {
-    if (!hasItems || placing) return;
+    if (!hasItems || placing || placingRef.current) return;
 
     if (!customerId) {
       Alert.alert('Please log in', 'We could not find your account to place this order.');
@@ -1122,6 +1143,20 @@ const DailyNeedsCart = ({
         'Please add or select a delivery address before placing your order.',
         [{ text: 'OK', onPress: () => setAddressScreenOpen(true) }],
       );
+      return;
+    }
+
+    const chargeStates = isMultiShop ? [shopChargesState, appChargesState] : [shopChargesState];
+    if (chargeStates.includes('failed')) {
+      Alert.alert(
+        'Could not load delivery charges',
+        'Please check your internet connection and refresh your cart.',
+        [{ text: 'Cancel', style: 'cancel' }, { text: 'Refresh', onPress: onRefresh }],
+      );
+      return;
+    }
+    if (chargeStates.includes('loading')) {
+      Alert.alert('Just a moment', 'We are still working out your delivery charges. Please try again.');
       return;
     }
 
@@ -1246,9 +1281,23 @@ const DailyNeedsCart = ({
       sub_order_array,
     };
 
+    // A retry of the same order repeats its id, so if the first try did reach the
+    // server (e.g. the connection dropped before its answer) no second order is made.
+    const cart = JSON.stringify(payload);
+    if (orderRequestRef.current?.cart !== cart) {
+      orderRequestRef.current = {
+        cart,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      };
+    }
+
+    let placed = false;
+    placingRef.current = true;
     try {
       setPlacing(true);
-      const res = await placeOrder(payload);
+      const res = await placeOrder({ ...payload, client_request_id: orderRequestRef.current.id });
+      placed = true;
+      orderRequestRef.current = null;
       setPlacedOrderId(res?.id ?? null);
       setOrderPlaced(true);
       // The note belonged to the order that just went out; the next one starts
@@ -1259,15 +1308,13 @@ const DailyNeedsCart = ({
       clearGroceryCart();
       onClear && onClear();
     } catch (err) {
-      console.log('[CART] placeOrder error:', err.message);
-      if (err.unavailable) {
-        // The server rejected one or more lines (switched off, outside its time
-        // window, or its shop is closed); its message names them.
-        Alert.alert('Some items are unavailable', err.message);
-      } else {
-        Alert.alert('Order failed', 'Something went wrong placing your order. Please try again.');
-      }
+      // The cart is left as it is. Rejections say what to change (e.g. which items
+      // are unavailable); server and connection problems get their own message.
+      console.log('[CART] placeOrder error:', err.code, err.message);
+      const { title, message } = orderErrorAlert(err);
+      Alert.alert(title, message);
     } finally {
+      if (!placed) placingRef.current = false;
       setPlacing(false);
     }
   };

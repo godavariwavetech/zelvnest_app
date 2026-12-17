@@ -15,7 +15,7 @@ const TEAL = '#0E7C9D';
 const SECTIONS = [
   {
     title: '1. Acceptance of Terms',
-    body: 'By creating an account or placing an order on ZelVNest, you agree to these Terms & Conditions. If you do not agree, please do not use the app.',
+    body: 'By creating an account or placing an order on Zel V Nest, you agree to these Terms & Conditions. If you do not agree, please do not use the app.',
   },
   {
     title: '2. Your Account',
@@ -43,7 +43,7 @@ const SECTIONS = [
   },
   {
     title: '8. Limitation of Liability',
-    body: 'ZelVNest acts as a platform connecting you with local stores. We are not liable for indirect or incidental damages beyond the value of the order in question, to the extent permitted by law.',
+    body: 'Zel V Nest acts as a platform connecting you with local stores. We are not liable for indirect or incidental damages beyond the value of the order in question, to the extent permitted by law.',
   },
   {
     title: '9. Changes to These Terms',
@@ -77,7 +77,7 @@ const TermsConditions = ({ onBack }) => {
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.updated}>Last updated: 13 November 2026</Text>
       <Text style={styles.intro}>
-        Please read these terms carefully before using the ZelVNest app and services.
+        Please read these terms carefully before using the Zel V Nest app and services.
       </Text>
 
       {SECTIONS.map((s, i) => (

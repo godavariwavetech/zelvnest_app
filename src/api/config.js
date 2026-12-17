@@ -19,13 +19,13 @@
 
 // export const BASE_URL = 'https://godavariwave.in:2413/public_app';
 
-// ACTIVE: PRODUCTION. Used for release builds and for testing against live data.
+// PRODUCTION. Used for release builds and for testing against live data.
+// Switch back to this before making a release build.
 export const BASE_URL = 'https://zelvnest.com:2414/public_app';
 
-// LOCAL backend on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
+// ACTIVE: LOCAL backend on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
 // `localhost` on the phone is forwarded to this PC by the tunnel, so the backend
 // does not need to be on the same Wi-Fi. Keep `npm run tunnel` running.
-// Swap back to this for local development.
 // export const BASE_URL = 'http://192.168.1.14:2409/public_app';
 // export const BASE_URL = 'http://localhost:2409/public_app';
 
@@ -54,8 +54,10 @@ export const getTestLoginOtp = phone => TEST_LOGINS[phone] || null;
 
 
 
-// Alternate base URL for a real device on the same Wi-Fi without an adb tunnel:
-export const BASE_URL_LAN = 'http://192.168.0.150:2409/public_app';
+// LOCAL backend for a real device on the same network, no adb tunnel needed.
+// This is the PC's LAN IPv4 (`ipconfig`); update it if the router assigns a new one.
+export const BASE_URL_LAN = 'http://192.168.0.167:2409/public_app';
+// export const BASE_URL = BASE_URL_LAN;
 
 export const ENDPOINTS = {
   getUserLoginOtp: '/getuserloginotp', // POST  body: { customer_mobile_number }

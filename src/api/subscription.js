@@ -22,23 +22,42 @@ export async function getSubscriptionTimeline() {
   return Array.isArray(data?.data) ? data.data : [];
 }
 
+const createError = (kind, message) => Object.assign(new Error(message), { kind });
+
 // POST /subscription_order_placed
 //   body: { customer_id, item_id, timeline_id, tin_type, water_type, delivery_slot,
 //           delivery_address, item_price, actualitem_price?, sub_item_count? }
 //   Source (public_mainModel.subscription_order_placedMdl): looks up the item +
 //   timeline, computes next delivery date, and inserts into subscription_order_list_t.
 //   -> { status: 200, data: { id, order_id, subscription_start_date, next_delivery_date,
-//        subscription_type, interval_days } }  (data absent if the backend rejected it)
+//        subscription_type, interval_days } }
+//      failure { status: 4xx/5xx, msg } with the same HTTP status
+//        409 = the same plan is already active for this customer
+// Throws on failure. err.kind says which alert to show:
+//   'not_applicable' (409) | 'validation' (other 4xx) | 'server' | 'network'
+// For the first two, err.message is the backend's own message.
 export async function createSubscription(payload) {
   console.log('[SUBSCRIPTION] createSubscription -> request', payload);
-  const res = await fetch(`${BASE_URL}${ENDPOINTS.subscriptionOrderPlaced}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  console.log('[SUBSCRIPTION] createSubscription -> response', data);
-  return data?.data || null;
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}${ENDPOINTS.subscriptionOrderPlaced}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch (e) {
+    throw createError('network', e.message);
+  }
+  // A crashed server or a proxy can answer with an HTML page instead of JSON.
+  const data = await res.json().catch(() => null);
+  console.log('[SUBSCRIPTION] createSubscription -> response', res.status, data);
+
+  if (res.ok && data?.data) return data.data;
+
+  const status = res.ok ? data?.status : res.status;
+  if (data?.msg && status === 409) throw createError('not_applicable', data.msg);
+  if (data?.msg && status >= 400 && status < 500) throw createError('validation', data.msg);
+  throw createError('server', data?.msg || `Unexpected response (${res.status})`);
 }
 
 // POST /getsubscripitioin_orders

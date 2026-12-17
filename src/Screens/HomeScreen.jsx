@@ -23,6 +23,7 @@ import GroceryScreen from './DailyNeedsScreens/GroceryHomeScreen';
 import DailyNeedsCart from './DailyNeedsScreens/DailyNeedsCart';
 import CartBar from '../components/CartBar';
 import BannerCarousel from '../components/BannerCarousel';
+import RemoteImage from '../components/RemoteImage';
 import { useGroceryCart } from '../context/CartContext';
 // import { useFoodCart as useFoodCartFromContext } from '../context/CartContext';  // COMMENTED: Food items now use DailyNeedsCart
 import { getCategories } from '../api/categories';
@@ -92,9 +93,10 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
   const [categories, setCategories] = useState([]);
   // Promo banners fetched from the backend (banners_lst_t for this location).
   const [banners, setBanners] = useState([]);
-  // Track remote-image load failures so we can fall back to the local banners.
-  const [groceryImgError, setGroceryImgError] = useState(false);
-  const [foodImgError, setFoodImgError] = useState(false);
+  // Pull-to-refresh: bumping refreshKey refetches the banners/categories below and
+  // remounts the active child screen (resets its state).
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,7 +113,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [refreshKey]);
 
   // banner_type 4: the banner below the header, above the category tabs. It
   // carries a category_id, so show only the one for the currently selected tab
@@ -140,20 +142,6 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
   // Prefer the banner_type 2 image for each card; fall back to the category image.
   const groceryUri = groceryCardBanner?.banner_image || groceryCategory?.category_image;
   const foodUri = foodCardBanner?.banner_image || foodCategory?.category_image;
-
-  // Reset the error flags whenever the remote URL changes (e.g. a fresh fetch),
-  // so a new valid image gets a chance to load after a previous one failed.
-  useEffect(() => setGroceryImgError(false), [groceryUri]);
-  useEffect(() => setFoodImgError(false), [foodUri]);
-
-  // Use the API image only when present AND it hasn't failed to load; otherwise
-  // fall back to the local banner. Covers empty, missing, and broken URLs.
-  const grocerySource = groceryUri && !groceryImgError ? { uri: groceryUri } : groceryTabImg;
-  const foodSource = foodUri && !foodImgError ? { uri: foodUri } : foodTabImg;
-
-  // Pull-to-refresh: bumping refreshKey remounts the active child screen (resets its state).
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshKey, setRefreshKey] = useState(0);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -307,12 +295,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
             activeOpacity={0.85}
             onPress={() => setSelectedTab('grocery')}
           >
-            <Image
-              source={grocerySource}
-              style={styles.cardImage}
-              resizeMode="cover"
-              onError={() => setGroceryImgError(true)}
-            />
+            <RemoteImage uri={groceryUri} fallback={groceryTabImg} style={styles.cardImage} />
           </TouchableOpacity>
 
           {/* Food & Treats -> Food */}
@@ -324,12 +307,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
             activeOpacity={0.85}
             onPress={() => setSelectedTab('food')}
           >
-            <Image
-              source={foodSource}
-              style={styles.cardImage}
-              resizeMode="cover"
-              onError={() => setFoodImgError(true)}
-            />
+            <RemoteImage uri={foodUri} fallback={foodTabImg} style={styles.cardImage} />
           </TouchableOpacity>
         </View>
         </LinearGradient>

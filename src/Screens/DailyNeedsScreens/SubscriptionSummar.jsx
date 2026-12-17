@@ -36,6 +36,20 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const formatDate = d =>
   `${WEEKDAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]}`;
 
+// Alert for a failed create, by the err.kind createSubscription throws.
+const createFailureAlert = err => {
+  switch (err.kind) {
+    case 'not_applicable':
+      return ['Subscription Not Available', err.message];
+    case 'validation':
+      return ['Could not create subscription', err.message];
+    case 'network':
+      return ['No connection', 'Please check your internet connection and try again.'];
+    default:
+      return ['Something went wrong', 'We could not create your subscription right now. Please try again later.'];
+  }
+};
+
 const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) => {
   const insets = useSafeAreaInsets();
   const [activatedModal, setActivatedModal] = useState(false);
@@ -81,6 +95,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
     setPlacing(true);
     let created = null;
     let reason = '';
+    let failure = null;
     try {
       // Prefer the live logged-in customer (same object the My Subscription list
       // reads with) so the subscription is always saved under the right id;
@@ -106,10 +121,10 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
           actualitem_price: data?.actualPrice || price,
           sub_item_count: 1,
         });
-        if (!created) reason = 'the server rejected the request';
       }
     } catch (e) {
       reason = e.message;
+      failure = createFailureAlert(e);
     }
     setPlacing(false);
 
@@ -122,7 +137,8 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
         itemId: data?.itemId,
         timelineId: data?.timelineId,
       });
-      Alert.alert('Could not create subscription', `Please try again — ${reason}.`);
+      const [title, message] = failure || ['Could not create subscription', `Please try again — ${reason}.`];
+      Alert.alert(title, message);
     }
   };
 

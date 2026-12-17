@@ -27,9 +27,9 @@ const SplashScreen = ({ onDone, duration = 2000 }) => {
   const bgOpacity = useRef(new Animated.Value(0)).current;
   const bgY = useRef(new Animated.Value(40)).current;
   
-  // Letter animations for "ZelVNest"
+  // Letter animations for "Zel V Nest"
   const letterAnimations = useRef(
-    'ZelVNest'.split('').map(() => ({
+    'Zel V Nest'.split('').map(() => ({
       opacity: new Animated.Value(0),
       translateY: new Animated.Value(20),
     }))
@@ -150,7 +150,7 @@ const SplashScreen = ({ onDone, duration = 2000 }) => {
       </Animated.View> */}
 
       {/* <View style={styles.appTitleContainer}>
-        {'ZelVNest'.split('').map((letter, index) => (
+        {'Zel V Nest'.split('').map((letter, index) => (
           <Animated.Text
             key={index}
             style={[

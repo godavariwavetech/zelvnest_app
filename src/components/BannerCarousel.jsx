@@ -1,30 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
-  Image,
   ScrollView,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
 } from 'react-native';
+import RemoteImage from './RemoteImage';
 
 // How long each banner stays on screen before auto-advancing.
 const AUTO_SCROLL_MS = 3000;
-
-// A single remote banner image that falls back to a bundled asset when the URL
-// is empty or fails to load (mirrors the CategoryCard fallback pattern).
-const BannerSlide = ({ uri, fallback, style, resizeMode = 'cover' }) => {
-  const [error, setError] = useState(false);
-  const source = uri && !error ? { uri } : fallback;
-  return (
-    <Image
-      source={source}
-      style={style}
-      resizeMode={resizeMode}
-      onError={() => setError(true)}
-    />
-  );
-};
 
 // Auto-scrolling, one-at-a-time banner carousel with a dot per banner.
 //   banners    - list of { id, banner_image } from /getbannerslist
@@ -69,7 +54,7 @@ export default function BannerCarousel({
   // No banners yet (loading / none for this location) -> show the static fallback.
   if (!count) {
     const slide = (
-      <BannerSlide fallback={fallback} style={imageStyle} resizeMode={resizeMode} />
+      <RemoteImage fallback={fallback} style={imageStyle} resizeMode={resizeMode} />
     );
     return onPress ? (
       <TouchableOpacity activeOpacity={0.9} onPress={() => onPress(null)}>
@@ -93,11 +78,12 @@ export default function BannerCarousel({
           // Each slide fills the viewport so exactly one banner shows at a time.
           const slide = (
             <View key={b.id} style={[styles.slide, { width }]}>
-              <BannerSlide
+              <RemoteImage
                 uri={b.banner_image}
                 fallback={fallback}
                 style={imageStyle}
                 resizeMode={resizeMode}
+                color={dotColor}
               />
             </View>
           );

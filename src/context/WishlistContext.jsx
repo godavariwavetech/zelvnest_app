@@ -47,6 +47,9 @@ export const toWishlistEntry = (item = {}, source = {}) => {
     table_name: source.table_name || item.table_name || item.shop_items_tb_nm || '',
     shop_id: source.shop_id ?? item.shop_id ?? '0',
     wishlist_type: '1', // product/item
+    // The shop that sells it. `shop_id` above is part of the entry's key and is '0'
+    // for several listings, so it cannot be used to load the product again.
+    product_shop_id: item.shop_id ?? null,
     // Display fields for the Wishlist screen cards.
     name: item.name || item.item_name || '',
     image: item.image || (item.item_image ? { uri: item.item_image } : null),

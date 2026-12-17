@@ -121,6 +121,8 @@ const AddressFormModal = ({
     const finalType = isEdit ? editAddress.address_type : uniqueType(addressType, existingTypes);
 
     const payload = {
+      // An edit names its own row; the backend updates it only for this customer.
+      ...(isEdit ? { id: editAddress.id } : {}),
       customer_id: customerId,
       customer_name: name.trim(),
       customer_mobile_number: mobile.trim(),

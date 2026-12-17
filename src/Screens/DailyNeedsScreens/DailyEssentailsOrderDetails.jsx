@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,9 @@ import {
   AppState,
   Linking,
   TextInput,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
@@ -232,7 +235,7 @@ const DeliveryPartnerCard = ({ partner }) => {
 // /postorderrating endpoint. Once the order carries a rating the form is
 // replaced by what was submitted, matching the backend's one-rating-per-order
 // update (it overwrites order_rating_status rather than appending).
-const FeedbackSection = ({ order, onSubmitted }) => {
+const FeedbackSection = ({ order, onSubmitted, onInputLayout }) => {
   const saved = Number(order?.order_rating_status) || 0;
   const [stars, setStars] = useState(saved);
   const [comment, setComment] = useState(String(order?.rating_comment || ''));
@@ -284,6 +287,7 @@ const FeedbackSection = ({ order, onSubmitted }) => {
             placeholderTextColor="#9AA5B1"
             value={comment}
             onChangeText={setComment}
+            onLayout={onInputLayout}
             multiline
             maxLength={250}
           />
@@ -319,6 +323,28 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
   // BottomTabBar floats over its bottom edge. Without this the last element
   // (the Cancel Order button) sits behind the bar and cannot be tapped.
   const tabBarHeight = useBottomTabBarHeight();
+  // The feedback box is the only text field here and the last thing on the
+  // screen, so while the keyboard is open "scroll to the end" keeps the stars,
+  // the box and the submit button above it.
+  const scrollRef = useRef(null);
+  const keyboardOpenRef = useRef(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const onChange = open => () => {
+      keyboardOpenRef.current = open;
+      setKeyboardOpen(open);
+    };
+    const showSub = Keyboard.addListener('keyboardDidShow', onChange(true));
+    const hideSub = Keyboard.addListener('keyboardDidHide', onChange(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+  // Runs when the list shrinks for the keyboard and when the box grows a line.
+  const keepFeedbackVisible = useCallback(() => {
+    if (keyboardOpenRef.current) scrollRef.current?.scrollToEnd({ animated: true });
+  }, []);
   const [items, setItems] = useState(null); // null = loading
   const [shopImgError, setShopImgError] = useState(false);
   const [collapsed, setCollapsed] = useState({});
@@ -600,9 +626,23 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
         </View>
       </LinearGradient>
 
-      <ScrollView
+      {/* Edge-to-edge windows are not resized by adjustResize, so the list makes
+          room for the keyboard itself. Only a delivered order has a text field. */}
+      <KeyboardAvoidingView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingBottom: tabBarHeight + hp('2%') }]}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        enabled={delivered}
+      >
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={[
+          styles.scrollContent,
+          // The tab bar is behind the keyboard while it is open.
+          { paddingBottom: (keyboardOpen ? 0 : tabBarHeight) + hp('2%') },
+        ]}
+        onLayout={keepFeedbackVisible}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
@@ -831,10 +871,15 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
         {delivered && (
           <>
             <Text style={styles.sectionTitle}>Feedback</Text>
-            <FeedbackSection order={liveOrder} onSubmitted={setRatingPatch} />
+            <FeedbackSection
+              order={liveOrder}
+              onSubmitted={setRatingPatch}
+              onInputLayout={keepFeedbackVisible}
+            />
           </>
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
 
       <CancelOrderModal
         visible={cancelOpen}

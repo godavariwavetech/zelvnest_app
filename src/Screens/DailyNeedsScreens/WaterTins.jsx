@@ -126,7 +126,8 @@ const TinCard = ({ item, tinSelected, selectedQtyIndex, onSelectQty, onSelectTin
   );
 };
 
-const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
+// initialTinName: tin to preselect (a tin opened from the Wishlist).
+const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinName }) => {
   const insets = useSafeAreaInsets();
 
   // Every tin the shop sells. getitemslistCtrl groups the flat rows by item_name,
@@ -231,7 +232,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
         console.log('[WaterTins] Loaded tins:', list.length, list);
         setItems(list);
         // Auto-select when there is nothing to choose between.
-        setSelectedTinIndex(list.length === 1 ? 0 : null);
+        const initialIndex = list.findIndex(it => it.item_name === initialTinName);
+        setSelectedTinIndex(list.length === 1 ? 0 : initialIndex >= 0 ? initialIndex : null);
         setSelectedQtyIndex(null);
         setLoading(false);
       })
@@ -248,7 +250,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
     return () => {
       cancelled = true;
     };
-  }, [visible, store, refreshKey, finishRefresh]);
+  }, [visible, store, refreshKey, finishRefresh, initialTinName]);
 
   const onRefresh = () => {
     if (refreshing) return;
@@ -448,7 +450,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer }) => {
             Please book your water can at least 2 hours in advance to ensure timely delivery.
           </Text>
           <Text style={[styles.note, styles.noteSecondary]}>
-            Delivery charges will be applied based on the floor level.
+           Note: Delivery charges will be applied based on the floor level.
           </Text>
         </ScrollView>
 

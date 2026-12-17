@@ -206,7 +206,10 @@ const CategoryChip = ({ label, isSelected, onPress }) => {
   );
 };
 
-const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, foodCart = null }) => {  // foodCart param kept for backward compat but not used - food items now use DailyNeedsCart
+// initialItem: show only this item's details, without the restaurant page (Wishlist);
+// closing the details then closes the whole screen. initialWishlistSource keeps that item's heart on the
+// wishlist entry it was opened from.
+const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, foodCart = null, initialItem = null, initialWishlistSource = null }) => {  // foodCart param kept for backward compat but not used - food items now use DailyNeedsCart
   const insets = useSafeAreaInsets();
   
   // Use the shared grocery cart for food items
@@ -224,7 +227,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   const [selectedQuantity, setSelectedQuantity] = useState(null);
 
   // Item details modal
-  const [detailItem, setDetailItem] = useState(null);
+  const [detailItem, setDetailItem] = useState(initialItem);
   const [isShopInactive, setIsShopInactive] = useState(false);
   
   // Cart visibility state
@@ -457,6 +460,166 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   if (!shop) {
     return null;
   }
+
+  // The size picker, item details and cart: each is its own Modal, shared by the
+  // restaurant page and by an item opened straight from the Wishlist.
+  const itemModals = (
+    <>
+      {/* Quantity Selection Modal */}
+      {selectedItem && selectedItem.quantities && selectedItem.quantities.length > 1 && (
+        <Modal
+          visible={true}
+          transparent={true}
+          animationType="slide"
+          onRequestClose={() => setSelectedItem(null)}
+        >
+          <View style={styles.quantityModalOverlay}>
+            <View style={styles.quantityModalContent}>
+              {/* Header */}
+              <View style={styles.quantityModalHeader}>
+                <Text style={styles.quantityModalTitle}>
+                  {selectedItem.item_name}
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.7}
+                  onPress={() => setSelectedItem(null)}
+                >
+                  <Text style={styles.quantityModalClose}>✕</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Quantity Options with Checkboxes */}
+              <ScrollView style={styles.quantityList}>
+                {selectedItem.quantities.map((qty, index) => (
+                  <TouchableOpacity
+                    key={index}
+                    style={[
+                      styles.quantityOption,
+                      selectedQuantity?.id === qty.id && styles.quantityOptionSelected,
+                      !isVariantAvailable(qty) && styles.quantityOptionDisabled,
+                    ]}
+                    activeOpacity={0.8}
+                    // A size that is switched off / outside its window cannot be picked.
+                    disabled={!isVariantAvailable(qty)}
+                    onPress={() => setSelectedQuantity(qty)}
+                  >
+                    {/* Checkbox */}
+                    <View
+                      style={[
+                        styles.checkbox,
+                        selectedQuantity?.id === qty.id &&
+                          styles.checkboxChecked,
+                      ]}
+                    >
+                      {selectedQuantity?.id === qty.id && (
+                        <Text style={styles.checkmark}>✓</Text>
+                      )}
+                    </View>
+
+                    <View style={styles.quantityOptionContent}>
+                      <Text style={styles.quantityOptionMeasurement}>
+                        {qty.measurement_type}
+                        {!isVariantAvailable(qty) ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                      </Text>
+                      <View style={styles.quantityOptionPrices}>
+                        {qty.discount_percentage > 0 && (
+                          <>
+                            <Text
+                              style={
+                                styles.quantityOptionActualPrice
+                              }
+                            >
+                              ₹{qty.actual_price}
+                            </Text>
+                            <Text
+                              style={styles.quantityOptionDiscount}
+                            >
+                              {qty.discount_percentage}% OFF
+                            </Text>
+                          </>
+                        )}
+                      </View>
+                    </View>
+                    <Text style={styles.quantityOptionSellingPrice}>
+                      ₹{qty.selling_price}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Add to Cart Button */}
+              <TouchableOpacity
+                style={[
+                  styles.quantityModalAddBtn,
+                  !selectedQuantity && styles.quantityModalAddBtnDisabled,
+                ]}
+                activeOpacity={0.8}
+                disabled={!selectedQuantity}
+                onPress={() => {
+                  if (selectedQuantity) {
+                    addItemToCart(selectedItem, selectedQuantity);
+                  }
+                }}
+              >
+                <Text style={styles.quantityModalAddBtnText}>
+                  Add to Cart
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      )}
+
+      {/* Food Item Details Modal */}
+      <FoodItemDetails
+        visible={!!detailItem}
+        onClose={() => {
+          setDetailItem(null);
+          if (initialItem) onClose && onClose();
+        }}
+        item={detailItem}
+        cart={cartEntries}
+        onAdd={handleAddPress}
+        onDec={decrement}
+        shopItems={items}
+        onSelectItem={setDetailItem}
+        wishlistSource={initialWishlistSource || { table_name: shop?.shop_items_tb_nm }}
+        shopStatusMap={{ [String(shop?.shop_id || '0')]: { is_active: !isShopInactive } }}
+        cartEntries={cartEntries}
+        cartCount={cartCount}
+        cartTotal={cartTotal}
+        onCartPress={() => setCartOpen(true)}
+      />
+
+      {/* Cart modal */}
+      <DailyNeedsCart
+        visible={cartOpen}
+        onClose={() => setCartOpen(false)}
+        entries={cartEntries}
+        onInc={addToCart}
+        onDec={decrement}
+        onRemove={remove}
+        onClear={clearCart}
+        customer={customer}
+        location={location}
+        categoryId={FOOD_CATEGORY_ID}
+        onNavigateToOrders={() => {
+          // Leave this restaurant's items modal, then let HomeScreen switch to Orders.
+          onClose && onClose();
+          onNavigateToOrders && onNavigateToOrders();
+        }}
+        onNavigateToGrocery={() => {
+          // "Continue Shopping" — close the items modal, landing back on the Food tab.
+          onClose && onClose();
+        }}
+      />
+    </>
+  );
+
+  // Opened on a single item (Wishlist): the restaurant page is not rendered at all.
+  // Mounting its Modal together with the details Modal would put the page on top on
+  // Android, because the nested Modal is created, and so shown, first.
+  if (initialItem) return itemModals;
 
   return (
     <Modal
@@ -709,129 +872,6 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           }}
         /> */}
 
-        {/* Quantity Selection Modal */}
-        {selectedItem && selectedItem.quantities && selectedItem.quantities.length > 1 && (
-          <Modal
-            visible={true}
-            transparent={true}
-            animationType="slide"
-            onRequestClose={() => setSelectedItem(null)}
-          >
-            <View style={styles.quantityModalOverlay}>
-              <View style={styles.quantityModalContent}>
-                {/* Header */}
-                <View style={styles.quantityModalHeader}>
-                  <Text style={styles.quantityModalTitle}>
-                    {selectedItem.item_name}
-                  </Text>
-                  <TouchableOpacity
-                    activeOpacity={0.7}
-                    onPress={() => setSelectedItem(null)}
-                  >
-                    <Text style={styles.quantityModalClose}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-
-                {/* Quantity Options with Checkboxes */}
-                <ScrollView style={styles.quantityList}>
-                  {selectedItem.quantities.map((qty, index) => (
-                    <TouchableOpacity
-                      key={index}
-                      style={[
-                        styles.quantityOption,
-                        selectedQuantity?.id === qty.id && styles.quantityOptionSelected,
-                        !isVariantAvailable(qty) && styles.quantityOptionDisabled,
-                      ]}
-                      activeOpacity={0.8}
-                      // A size that is switched off / outside its window cannot be picked.
-                      disabled={!isVariantAvailable(qty)}
-                      onPress={() => setSelectedQuantity(qty)}
-                    >
-                      {/* Checkbox */}
-                      <View
-                        style={[
-                          styles.checkbox,
-                          selectedQuantity?.id === qty.id &&
-                            styles.checkboxChecked,
-                        ]}
-                      >
-                        {selectedQuantity?.id === qty.id && (
-                          <Text style={styles.checkmark}>✓</Text>
-                        )}
-                      </View>
-
-                      <View style={styles.quantityOptionContent}>
-                        <Text style={styles.quantityOptionMeasurement}>
-                          {qty.measurement_type}
-                          {!isVariantAvailable(qty) ? ` · ${UNAVAILABLE_LABEL}` : ''}
-                        </Text>
-                        <View style={styles.quantityOptionPrices}>
-                          {qty.discount_percentage > 0 && (
-                            <>
-                              <Text
-                                style={
-                                  styles.quantityOptionActualPrice
-                                }
-                              >
-                                ₹{qty.actual_price}
-                              </Text>
-                              <Text
-                                style={styles.quantityOptionDiscount}
-                              >
-                                {qty.discount_percentage}% OFF
-                              </Text>
-                            </>
-                          )}
-                        </View>
-                      </View>
-                      <Text style={styles.quantityOptionSellingPrice}>
-                        ₹{qty.selling_price}
-                      </Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-
-                {/* Add to Cart Button */}
-                <TouchableOpacity
-                  style={[
-                    styles.quantityModalAddBtn,
-                    !selectedQuantity && styles.quantityModalAddBtnDisabled,
-                  ]}
-                  activeOpacity={0.8}
-                  disabled={!selectedQuantity}
-                  onPress={() => {
-                    if (selectedQuantity) {
-                      addItemToCart(selectedItem, selectedQuantity);
-                    }
-                  }}
-                >
-                  <Text style={styles.quantityModalAddBtnText}>
-                    Add to Cart
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </Modal>
-        )}
-
-        {/* Food Item Details Modal */}
-        <FoodItemDetails
-          visible={!!detailItem}
-          onClose={() => setDetailItem(null)}
-          item={detailItem}
-          cart={cartEntries}
-          onAdd={handleAddPress}
-          onDec={decrement}
-          shopItems={items}
-          onSelectItem={setDetailItem}
-          wishlistSource={{ table_name: shop?.shop_items_tb_nm }}
-          shopStatusMap={{ [String(shop?.shop_id || '0')]: { is_active: !isShopInactive } }}
-          cartEntries={cartEntries}
-          cartCount={cartCount}
-          cartTotal={cartTotal}
-          onCartPress={() => setCartOpen(true)}
-        />
-
         {/* Floating cart bar */}
         {cartCount > 0 && (
           <CartBar 
@@ -842,28 +882,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           />
         )}
 
-        {/* Cart modal */}
-        <DailyNeedsCart
-          visible={cartOpen}
-          onClose={() => setCartOpen(false)}
-          entries={cartEntries}
-          onInc={addToCart}
-          onDec={decrement}
-          onRemove={remove}
-          onClear={clearCart}
-          customer={customer}
-          location={location}
-          categoryId={FOOD_CATEGORY_ID}
-          onNavigateToOrders={() => {
-            // Leave this restaurant's items modal, then let HomeScreen switch to Orders.
-            onClose && onClose();
-            onNavigateToOrders && onNavigateToOrders();
-          }}
-          onNavigateToGrocery={() => {
-            // "Continue Shopping" — close the items modal, landing back on the Food tab.
-            onClose && onClose();
-          }}
-        />
+        {itemModals}
       </View>
     </Modal>
   );

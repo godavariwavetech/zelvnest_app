@@ -33,11 +33,13 @@ import {
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
+import RemoteImage from '../../components/RemoteImage';
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import AnimatedSearchInput from '../../components/AnimatedSearchInput';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { setCategoryMap, getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import { createGuardedAdd } from '../../utils/guardedCartAdd';
 import {
   isItemUnavailable,
   isVariantAvailable,
@@ -98,18 +100,11 @@ const SectionHeader = ({ title }) => (
 );
 
 const CategoryCard = ({ item, onPress }) => {
-  const [imgError, setImgError] = useState(false);
-  // Prefer the remote API image; fall back to the bundled icon if it's empty or fails to load.
-  const source = item.uri && !imgError ? (typeof item.uri === 'string' ? { uri: item.uri } : item.uri) : item.fallback;
   return (
     <TouchableOpacity style={styles.categoryItem} activeOpacity={0.8} onPress={onPress}>
       <View style={[styles.categoryCircle, { backgroundColor: item.tint }]}>
-        <Image
-          source={source}
-          style={styles.categoryImage}
-          resizeMode="cover"
-          onError={() => setImgError(true)}
-        />
+        {/* Remote API image; the bundled icon only if it's empty or fails to load. */}
+        <RemoteImage uri={item.uri?.uri} fallback={item.fallback} style={styles.categoryImage} />
       </View>
       <Text style={styles.categoryLabel} numberOfLines={1}>
         {item.label}
@@ -119,9 +114,6 @@ const CategoryCard = ({ item, onPress }) => {
 };
 
 const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource }) => {
-  const [imgError, setImgError] = useState(false);
-  // Remote product image when present/valid, else the bundled grocery fallback.
-  const source = item.image && !imgError ? item.image : productFallback;
   // Inactive in this shop (every variant's active_status is '1'). The card is
   // still rendered with its real name, image and price — only ordering stops.
   const unavailable = isItemUnavailable(item);
@@ -133,11 +125,10 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSourc
   >
     {/* Image + overlays */}
     <View style={[styles.productImage, { backgroundColor: item.tint }]}>
-      <Image
-        source={source}
+      <RemoteImage
+        uri={item.image?.uri}
+        fallback={productFallback}
         style={styles.productImageInner}
-        resizeMode="cover"
-        onError={() => setImgError(true)}
       />
 
       <View style={styles.ratingBadge}>
@@ -531,43 +522,8 @@ const GroceryScreen = ({
     setShowProducts(true);
   };
 
-  // Water is an exclusive cart: adding a non-water item while water tins are in
-  // the cart (or vice versa) prompts to clear first.
-  //
-  // `onResult` is optional and reports whether the item actually reached the
-  // cart. The clear-cart prompt answers asynchronously, so a return value can't
-  // carry that outcome — callers that need to act on a successful add (the water
-  // Instant flow, which then opens the cart) pass this instead. It is NOT called
-  // when the customer cancels the prompt: cancelling is a deliberate choice, not
-  // a failure, and must leave the existing cart untouched and nothing navigated.
-  const guardedAdd = (item, variant, onResult) => {
-    const incomingWater = (item.category || '') === 'Water';
-    const entries = Object.values(cart);
-    const conflict = entries.some(
-      e => ((e.item.category || '') === 'Water') !== incomingWater,
-    );
-    if (conflict) {
-      Alert.alert(
-        'Clear cart?',
-        'Your cart has water items. Do you want to clear the cart and add this item?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'OK',
-            onPress: () => {
-              onClear && onClear();
-              const added = onAdd ? onAdd(item, variant) : false;
-              onResult && onResult(!!added);
-            },
-          },
-        ],
-      );
-      return undefined;
-    }
-    const added = onAdd ? onAdd(item, variant) : false;
-    onResult && onResult(!!added);
-    return added;
-  };
+  // Clear-cart confirmation when mixing water with other products (shared helper).
+  const guardedAdd = createGuardedAdd({ cart, onAdd, onClear });
 
   // --- Variant (quantity) selection for multi-quantity products ---------------
   // A product with >1 quantity stores each variant separately in the cart under

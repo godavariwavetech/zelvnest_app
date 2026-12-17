@@ -1,5 +1,14 @@
-import React from 'react';
-import { View, Text, Image, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
 import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
@@ -7,19 +16,30 @@ import {
 import LinearGradient from 'react-native-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useWishlist, WishlistHeart } from '../../context/WishlistContext';
+import { useGroceryCart } from '../../context/CartContext';
+import { useOrderNav } from '../../context/OrderNavContext';
+import { loadWishlistProduct } from '../../utils/wishlistProduct';
+import { createGuardedAdd } from '../../utils/guardedCartAdd';
+import { buildShopStatusMap } from '../../utils/availability';
+import ProductDetails from '../DailyNeedsScreens/ProductDetails';
+import { toProductCard } from '../DailyNeedsScreens/GroceryItems';
+import { toShopRow } from '../DailyNeedsScreens/CategoryShops';
+import WaterTins from '../DailyNeedsScreens/WaterTins';
+import DailyNeedsCart from '../DailyNeedsScreens/DailyNeedsCart';
+import FoodShopItems from '../FoodScreens/FoodShopItems';
 
 const itemPlaceholder = require('../../assets/categoryImages/groceries.png');
 const backIcon = require('../../assets/icons/back.png');
 
 const GREEN = '#2E8B4A';
 
-const WishlistCard = ({ entry }) => {
+const WishlistCard = ({ entry, onPress, loading }) => {
   const image =
     entry.image && (typeof entry.image === 'number' || entry.image.uri)
       ? entry.image
       : itemPlaceholder;
   return (
-    <View style={styles.card}>
+    <TouchableOpacity style={styles.card} activeOpacity={0.85} onPress={onPress}>
       <View style={styles.cardImage}>
         <Image source={image} style={styles.cardImageInner} resizeMode="cover" />
         {/* Tapping the (filled) heart removes it from the wishlist. */}
@@ -32,6 +52,11 @@ const WishlistCard = ({ entry }) => {
           <View style={styles.ratingBadge}>
             <Text style={styles.ratingStar}>★</Text>
             <Text style={styles.ratingText}>{Number(entry.rating).toFixed(1)}</Text>
+          </View>
+        )}
+        {loading && (
+          <View style={styles.cardLoading}>
+            <ActivityIndicator color="#0E7C9D" />
           </View>
         )}
       </View>
@@ -50,13 +75,80 @@ const WishlistCard = ({ entry }) => {
           </View>
         )}
       </View>
-    </View>
+    </TouchableOpacity>
   );
 };
 
-const Wishlist = ({ onBack }) => {
+const Wishlist = ({ onBack, customer, location }) => {
   const insets = useSafeAreaInsets();
   const { items } = useWishlist();
+  const { cart, entries, count, total, add, decrement, remove, clear } = useGroceryCart();
+  const { openOrder } = useOrderNav();
+  const guardedAdd = createGuardedAdd({ cart, onAdd: add, onClear: clear });
+
+  const [loadingKey, setLoadingKey] = useState(null);
+  // The opened entry: { entry, kind, item, shop, siblings } from loadWishlistProduct,
+  // plus `product` (ProductDetails shape) for daily-needs products.
+  const [opened, setOpened] = useState(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // A saved entry only holds what the card shows, so the live product (sizes,
+  // prices, availability) is loaded first and then opened in the same screen the
+  // normal listings use.
+  const openEntry = async entry => {
+    if (loadingKey) return;
+    setLoadingKey(entry.key);
+    try {
+      const found = await loadWishlistProduct(entry);
+      if (!mounted.current) return;
+      if (!found) {
+        Alert.alert('Product not available', `${entry.name || 'This product'} could not be found right now.`);
+        return;
+      }
+      setOpened({
+        ...found,
+        entry,
+        product: found.kind === 'product' ? toProductCard(found.item) : null,
+        // Built once: WaterTins reloads whenever its store object changes.
+        store: found.kind === 'water' ? toShopRow(found.shop) : null,
+      });
+    } catch (e) {
+      console.log('[Wishlist] open product error:', e.message);
+      if (mounted.current) {
+        Alert.alert('Could not open product', 'Please check your connection and try again.');
+      }
+    } finally {
+      if (mounted.current) setLoadingKey(null);
+    }
+  };
+  const closeOpened = () => setOpened(null);
+
+  // Instant water delivery: same outcome as CategoryShops — close the tins, open the cart.
+  const addWater = waterItem =>
+    guardedAdd(waterItem, undefined, added => {
+      if (!added) {
+        Alert.alert(
+          'Could not add to cart',
+          'This water tin could not be added to your cart. It may no longer be available — please refresh and try again.',
+        );
+        return;
+      }
+      closeOpened();
+      setCartOpen(true);
+    });
+
+  // Keeps the heart on the details screen tied to the entry it was opened from.
+  const wishlistSource = opened && {
+    table_name: opened.entry.table_name,
+    shop_id: opened.entry.shop_id,
+  };
 
   return (
     <View style={styles.root}>
@@ -89,11 +181,75 @@ const Wishlist = ({ onBack }) => {
         >
           <View style={styles.gridWrap}>
             {items.map(entry => (
-              <WishlistCard key={entry.key} entry={entry} />
+              <WishlistCard
+                key={entry.key}
+                entry={entry}
+                loading={loadingKey === entry.key}
+                onPress={() => openEntry(entry)}
+              />
             ))}
           </View>
         </ScrollView>
       )}
+
+      {opened?.kind === 'product' && (
+        <ProductDetails
+          visible
+          product={opened.product}
+          related={opened.siblings.map(toProductCard).filter(p => p.id !== opened.product.id)}
+          wishlistSource={wishlistSource}
+          onClose={closeOpened}
+          onOpen={product => setOpened(prev => ({ ...prev, product }))}
+          cart={cart}
+          onAdd={guardedAdd}
+          onDec={decrement}
+          onAddVariant={guardedAdd}
+          onRemove={remove}
+          shopStatusMap={buildShopStatusMap(opened.shop ? [opened.shop] : [])}
+          cartEntries={entries}
+          cartCount={count}
+          cartTotal={total}
+          onCartPress={() => setCartOpen(true)}
+        />
+      )}
+
+      {opened?.kind === 'water' && (
+        <WaterTins
+          visible
+          store={opened.store}
+          initialTinName={opened.item.item_name}
+          onClose={closeOpened}
+          onAddToCart={addWater}
+          customer={customer}
+        />
+      )}
+
+      {opened?.kind === 'food' && (
+        <FoodShopItems
+          shop={opened.shop}
+          initialItem={opened.item}
+          initialWishlistSource={wishlistSource}
+          onClose={closeOpened}
+          customer={customer}
+          location={location}
+          onNavigateToOrders={() => openOrder && openOrder(null)}
+        />
+      )}
+
+      <DailyNeedsCart
+        visible={cartOpen}
+        onClose={() => setCartOpen(false)}
+        entries={entries}
+        onInc={guardedAdd}
+        onDec={decrement}
+        onRemove={remove}
+        onClear={clear}
+        customer={customer}
+        location={location}
+        categoryId={2}
+        onNavigateToOrders={() => openOrder && openOrder(null)}
+        onNavigateToGrocery={() => setCartOpen(false)}
+      />
     </View>
   );
 };
@@ -163,6 +319,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#F2F6F7',
   },
   cardImageInner: { width: '100%', height: '100%' },
+  cardLoading: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.6)',
+  },
   wishlistBtn: {
     position: 'absolute',
     top: 6,

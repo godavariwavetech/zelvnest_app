@@ -41,7 +41,7 @@ const GREEN = '#2E8B4A';
 // Map a backend shop (shop_list_t) to the row shape this screen renders.
 // rating must be a number (row calls .toFixed).
 // Include full backend shop object (shop) for enrichment in downstream components
-const toShopRow = s => ({
+export const toShopRow = s => ({
   id: s.shop_id,
   name: s.shop_name || '',
   rating: Number(s.shop_rating) || 4,

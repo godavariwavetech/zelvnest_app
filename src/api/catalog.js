@@ -149,6 +149,7 @@ export async function searchAll(searchTerm, locationId = DEFAULT_LOCATION_ID) {
   });
   const data = await res.json();
 
+  if (data?.status !== 200) throw new Error(data?.message || 'Search failed');
   const list = Array.isArray(data?.data) ? data.data : [];
   console.log('[CATALOG] searchAll -> %d row(s) for "%s"', list.length, term);
 

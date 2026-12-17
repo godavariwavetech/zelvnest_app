@@ -23,6 +23,7 @@ import { getShopListFull, searchAll, getSearchShopIds } from '../../api/catalog'
 import { getBanners, filterBanners } from '../../api/banners';
 import { BANNER_TYPE, BANNER_CATEGORY } from '../../api/config';
 import BannerCarousel from '../../components/BannerCarousel';
+import RemoteImage from '../../components/RemoteImage';
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import AnimatedSearchInput from '../../components/AnimatedSearchInput';
 import { isShopClosed } from '../../utils/availability';
@@ -60,16 +61,14 @@ const SectionHeader = ({ title }) => (
 // A food subcategory (from /getshopsubcategorylist) rendered as a tappable
 // icon + label. Tapping it opens the shops that serve this subcategory.
 const SubCategoryCard = ({ item, onPress }) => {
-  const [imgError, setImgError] = useState(false);
-  const source = item.uri && !imgError ? (typeof item.uri === 'string' ? { uri: item.uri } : item.uri) : foodCatFallback;
   return (
     <TouchableOpacity style={styles.subCatCard} activeOpacity={0.85} onPress={onPress}>
       <View style={styles.subCatImageWrap}>
-        <Image
-          source={source}
+        <RemoteImage
+          uri={item.uri?.uri ?? item.uri}
+          fallback={foodCatFallback}
           style={styles.subCatImage}
-          resizeMode="cover"
-          onError={() => setImgError(true)}
+          color={ORANGE}
         />
       </View>
       <Text style={styles.subCatLabel} numberOfLines={1}>
@@ -80,10 +79,7 @@ const SubCategoryCard = ({ item, onPress }) => {
 };
 
 const RestaurantCard = ({ item, onPress }) => {
-  const [imgError, setImgError] = useState(false);
   const isClosed = isShopClosed(item.shop);
-  // Fall back to the bundled shop image when the remote one is empty or broken.
-  const source = item.image && !imgError ? item.image : shopFallback;
   return (
   <TouchableOpacity
     style={[styles.restCard, isClosed && styles.restCardMuted]}
@@ -92,11 +88,11 @@ const RestaurantCard = ({ item, onPress }) => {
     disabled={isClosed}
   >
     <View style={[styles.restImage, { backgroundColor: item.tint }, isClosed && styles.restImageMuted]}>
-      <Image
-        source={source}
+      <RemoteImage
+        uri={item.image?.uri}
+        fallback={shopFallback}
         style={[styles.restImageInner, isClosed && styles.restImageInnerMuted]}
-        resizeMode="cover"
-        onError={() => setImgError(true)}
+        color={ORANGE}
       />
       {item.specialOffer && (
         <View style={styles.offerBadge}>
@@ -131,10 +127,7 @@ const RestaurantCard = ({ item, onPress }) => {
 };
 
 const ShopRow = ({ item, onPress }) => {
-  const [imgError, setImgError] = useState(false);
   const isClosed = isShopClosed(item.shop);
-  // Fall back to the bundled shop image when the remote one is empty or broken.
-  const source = item.image && !imgError ? item.image : shopFallback;
   return (
   <TouchableOpacity
     style={[styles.shopRow, isClosed && styles.shopRowMuted]}
@@ -143,11 +136,11 @@ const ShopRow = ({ item, onPress }) => {
     disabled={isClosed}
   >
     <View style={[styles.shopImage, { backgroundColor: item.tint }, isClosed && styles.shopImageMuted]}>
-      <Image
-        source={source}
+      <RemoteImage
+        uri={item.image?.uri}
+        fallback={shopFallback}
         style={[styles.shopImageInner, isClosed && styles.shopImageInnerMuted]}
-        resizeMode="cover"
-        onError={() => setImgError(true)}
+        color={ORANGE}
       />
       {item.specialOffer && (
         <View style={styles.shopOfferBadge}>
@@ -267,7 +260,11 @@ const FoodScreen = ({ customer, location, onNavigateToOrders }) => {  // COMMENT
       searchAll(trimmedQuery, LOCATION_ID)
         .then(res => {
           if (cancelled) return;
-          setSearchResults(res);
+          // The search covers grocery items too; this tab lists food only.
+          setSearchResults({
+            ...res,
+            products: res.products.filter(p => p.tableName === 'z_food_item_lst_t'),
+          });
         })
         .catch(e => {
           console.log('[FOOD] searchAll error:', e.message);

@@ -32,7 +32,6 @@ const MENU = [
   { key: 'subscription', label: 'My Subscription', image: require('../assets/profileIcons/mySubsIcon.png') },
   { key: 'address', label: 'Address', image: require('../assets/profileIcons/location.png')},
   { key: 'wishlist', label: 'Wishlist', image: require('../assets/profileIcons/wishlist.png') },
-  { key: 'notifications', label: 'Notifications', image: require('../assets/profileIcons/settings.png') },
   { key: 'help', label: 'Help & Support', image: require('../assets/profileIcons/customerCare.png') },
   { key: 'about', label: 'About Us', image: require('../assets/profileIcons/aboutUs.png') },
   { key: 'terms', label: 'Terms & Conditions', image: require('../assets/profileIcons/terms.png') },

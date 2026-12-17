@@ -24,7 +24,7 @@ import { WishlistProvider } from './src/context/WishlistContext';
 import { CartProvider } from './src/context/CartContext';
 import { SelectedAddressProvider } from './src/context/SelectedAddressContext';
 import useHardwareBack from './src/hooks/useHardwareBack';
-import { registerDevice, startPushListeners } from './src/services/push';
+import { registerDevice, startPushListeners, unregisterDevice } from './src/services/push';
 import { LanguageProvider } from './src/context/LanguageContext';
 import { OrderNavProvider } from './src/context/OrderNavContext';
 
@@ -120,8 +120,10 @@ function App() {
   useEffect(() => {
     if (!loggedIn || !pushCustomerId) return undefined;
     registerDevice(pushCustomerId);
-    const stop = startPushListeners(pushCustomerId);
+    // Tapping a notification opens that order (openOrder only uses state setters).
+    const stop = startPushListeners(pushCustomerId, (orderId: string) => openOrder(orderId));
     return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loggedIn, pushCustomerId]);
 
   const ActiveProfileScreen = profileScreen ? PROFILE_SCREENS[profileScreen] : null;
@@ -170,6 +172,7 @@ function App() {
 
   const logout = () => {
     clearSession();
+    unregisterDevice();
     // The next customer starts at the top of their own profile menu.
     profileScrollOffset.current = 0;
     setProfileScreen(null);
