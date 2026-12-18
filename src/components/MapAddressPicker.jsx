@@ -8,8 +8,9 @@ import {
   Modal,
   ActivityIndicator,
   StatusBar,
+  Platform,
 } from 'react-native';
-import MapView, { PROVIDER_GOOGLE } from 'react-native-maps';
+import MapView, { PROVIDER_DEFAULT, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   widthPercentageToDP as wp,
@@ -154,7 +155,7 @@ const MapAddressPicker = ({ visible, onClose, onConfirm, initialCoords }) => {
         {region && (
           <MapView
             ref={mapRef}
-            provider={PROVIDER_GOOGLE}
+            provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : PROVIDER_DEFAULT}
             style={StyleSheet.absoluteFill}
             initialRegion={region}
             onRegionChangeComplete={handleRegionChangeComplete}

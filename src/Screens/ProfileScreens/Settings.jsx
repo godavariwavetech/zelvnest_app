@@ -12,6 +12,7 @@ import {
   Linking,
   Alert,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
 import {
   widthPercentageToDP as wp,
@@ -194,12 +195,16 @@ const Settings = ({ onBack }) => {
           <LinkRow label={t('settings.version')} value="1.0.0" />
         </View>
 
-        {/* About */}
-        <Text style={styles.groupTitle}>{t('settings.about')}</Text>
-        <View style={styles.card}>
-          <LinkRow label={t('settings.rate')} divider onPress={rateApp} />
-          <LinkRow label={t('settings.share')} onPress={shareApp} />
-        </View>
+        {/* About: Play Store links, which App Review rejects on iOS. */}
+        {Platform.OS === 'android' && (
+          <>
+            <Text style={styles.groupTitle}>{t('settings.about')}</Text>
+            <View style={styles.card}>
+              <LinkRow label={t('settings.rate')} divider onPress={rateApp} />
+              <LinkRow label={t('settings.share')} onPress={shareApp} />
+            </View>
+          </>
+        )}
 
         <Text style={styles.footer}>Zel V Nest v1.0.0</Text>
       </ScrollView>

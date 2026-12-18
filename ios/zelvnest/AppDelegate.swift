@@ -1,3 +1,4 @@
+import FirebaseCore
 import UIKit
 
 @main
@@ -6,6 +7,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
-    true
+    // configure() crashes without GoogleService-Info.plist, so push is simply off until it is added.
+    if Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil {
+      FirebaseApp.configure()
+    }
+    return true
   }
 }

@@ -2,10 +2,6 @@
 // a one-shot position read.
 import { PermissionsAndroid, Platform } from 'react-native';
 import Geolocation from '@react-native-community/geolocation';
-import {
-  promptForEnableLocationIfNeeded,
-  isLocationEnabled,
-} from 'react-native-android-location-enabler';
 
 // Ask the OS for foreground location permission.
 // On Android this shows the system dialog ("While using the app" / "Only this
@@ -40,6 +36,11 @@ export async function requestLocationPermission() {
 export async function ensureLocationEnabled() {
   if (Platform.OS !== 'android') return true;
   try {
+    // Android only: merely importing this module throws on iOS, so load it here.
+    const {
+      promptForEnableLocationIfNeeded,
+      isLocationEnabled,
+    } = require('react-native-android-location-enabler');
     if (await isLocationEnabled()) return true;
     const result = await promptForEnableLocationIfNeeded({
       interval: 10000,

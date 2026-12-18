@@ -8,11 +8,9 @@ require Pod::Executable.execute_command('node', ['-p',
 platform :ios, min_ios_version_supported
 prepare_react_native_project!
 
-linkage = ENV['USE_FRAMEWORKS']
-if linkage != nil
-  Pod::UI.puts "Configuring Pod with #{linkage}ally linked Frameworks".green
-  use_frameworks! :linkage => linkage.to_sym
-end
+# React Native Firebase gets Firebase through Swift Package Manager, which only
+# works with dynamic frameworks. See https://rnfirebase.io/ios-spm
+use_frameworks! :linkage => :dynamic
 
 target 'zelvnest' do
   config = use_native_modules!
@@ -30,5 +28,13 @@ target 'zelvnest' do
       :mac_catalyst_enabled => false,
       # :ccache_enabled => true
     )
+
+    # Some pods still declare iOS versions that the current Xcode rejects.
+    installer.pods_project.targets.each do |target|
+      target.build_configurations.each do |build_config|
+        settings = build_config.build_settings
+        settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1' if settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.1
+      end
+    end
   end
 end

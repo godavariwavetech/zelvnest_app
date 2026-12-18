@@ -1,0 +1,118 @@
+name: iOS TestFlight
+
+# Builds the iOS app and uploads it to TestFlight.
+# Runs on every push to `ios-deployment`, or by hand from the Actions tab.
+# Setup (secrets and files): docs/ios-testflight.md
+#
+# Until the setup is complete, the run only checks that the app compiles for iOS
+# and shows a warning listing what is missing. Nothing is uploaded.
+on:
+  push:
+    branches: [ios-deployment]
+  workflow_dispatch:
+
+# Never run two uploads at once: they would race for the same build number.
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testflight:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      FASTLANE_SKIP_UPDATE_CHECK: '1'
+      FASTLANE_XCODEBUILD_SETTINGS_TIMEOUT: '180'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check setup
+        id: setup
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: |
+          missing=""
+          for name in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8_BASE64 \
+                      IOS_DIST_CERT_P12_BASE64 IOS_DIST_CERT_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -f ios/zelvnest/GoogleService-Info.plist ] || missing="$missing ios/zelvnest/GoogleService-Info.plist"
+          if [ -n "$missing" ]; then
+            echo "::warning title=Not uploaded to TestFlight::Compile check only. Missing:$missing (see docs/ios-testflight.md)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      # Installs CocoaPods and fastlane from the root Gemfile.
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Install pods
+        working-directory: ios
+        run: bundle exec pod install
+
+      - name: Compile check (unsigned)
+        if: steps.setup.outputs.ready != 'true'
+        working-directory: ios
+        run: |
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          xcodebuild build \
+            -workspace zelvnest.xcworkspace -scheme zelvnest -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO > "$LOG" 2>&1 \
+            || { grep -nE "error:|Undefined symbol|ld: " "$LOG" | sort -u | head -50; tail -n 60 "$LOG"; exit 1; }
+          APP="$RUNNER_TEMP/dd/Build/Products/Release-iphoneos/zelvnest.app"
+          test -f "$APP/main.jsbundle"
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' -c 'Print CFBundleShortVersionString' "$APP/Info.plist"
+
+      - name: Build and upload to TestFlight
+        if: steps.setup.outputs.ready == 'true'
+        working-directory: ios
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IOS_DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          IOS_DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+        run: bundle exec fastlane ios beta
+
+      # The org's artifact storage can be full, so this must not fail the run.
+      - name: Upload Xcode log
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-logs
+          path: |
+            ~/Library/Logs/gym/*.log
+            ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 7

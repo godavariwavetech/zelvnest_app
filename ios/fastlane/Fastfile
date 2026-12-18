@@ -1,0 +1,87 @@
+require "base64"
+require "tmpdir"
+
+default_platform(:ios)
+
+BUNDLE_ID = "com.zelvnest"
+SCHEME = "zelvnest"
+PROJECT = "zelvnest.xcodeproj"
+FIREBASE_PLIST = File.expand_path("../zelvnest/GoogleService-Info.plist", __dir__)
+
+# Reads a secret, failing with a clear message when it is not set.
+def env!(name)
+  value = ENV[name].to_s
+  UI.user_error!("Missing secret #{name} (see docs/ios-testflight.md)") if value.strip.empty?
+  value
+end
+
+platform :ios do
+  desc "Build a signed App Store build and upload it to TestFlight"
+  lane :beta do
+    team_id = env!("APPLE_TEAM_ID")
+
+    UI.user_error!("Missing #{FIREBASE_PLIST}") unless File.exist?(FIREBASE_PLIST)
+    firebase_id = get_info_plist_value(path: FIREBASE_PLIST, key: "BUNDLE_ID")
+    UI.user_error!("GoogleService-Info.plist is for #{firebase_id}, not #{BUNDLE_ID}") if firebase_id != BUNDLE_ID
+
+    # Temporary keychain on CI so the signing certificate can be imported.
+    setup_ci
+
+    api_key = app_store_connect_api_key(
+      key_id: env!("ASC_KEY_ID"),
+      issuer_id: env!("ASC_ISSUER_ID"),
+      key_content: Base64.decode64(env!("ASC_KEY_P8_BASE64")),
+      in_house: false,
+    )
+
+    Dir.mktmpdir do |dir|
+      p12 = File.join(dir, "dist.p12")
+      File.binwrite(p12, Base64.decode64(env!("IOS_DIST_CERT_P12_BASE64")))
+      import_certificate(
+        certificate_path: p12,
+        certificate_password: env!("IOS_DIST_CERT_PASSWORD"),
+        keychain_name: "fastlane_tmp_keychain",
+        keychain_password: "",
+      )
+    end
+
+    # Downloads the App Store profile for the certificate above, or creates it.
+    get_provisioning_profile(api_key: api_key, app_identifier: BUNDLE_ID)
+    profile_name = lane_context[SharedValues::SIGH_NAME]
+
+    # Each upload needs a higher build number than the last one on TestFlight.
+    latest = latest_testflight_build_number(api_key: api_key, app_identifier: BUNDLE_ID, initial_build_number: 0)
+    increment_build_number(build_number: latest.to_i + 1, xcodeproj: PROJECT)
+
+    # The project has no team / manual signing set; apply it for this build only.
+    update_code_signing_settings(
+      path: PROJECT,
+      targets: [SCHEME],
+      use_automatic_signing: false,
+      team_id: team_id,
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile_name,
+      bundle_identifier: BUNDLE_ID,
+    )
+
+    build_app(
+      workspace: "zelvnest.xcworkspace",
+      scheme: SCHEME,
+      configuration: "Release",
+      export_method: "app-store",
+      output_directory: "build",
+      export_options: {
+        teamID: team_id,
+        signingStyle: "manual",
+        provisioningProfiles: { BUNDLE_ID => profile_name },
+      },
+    )
+
+    upload_to_testflight(
+      api_key: api_key,
+      app_identifier: BUNDLE_ID,
+      # Don't keep the runner (and its minutes) busy while Apple processes it.
+      skip_waiting_for_build_processing: true,
+    )
+  end
+end
