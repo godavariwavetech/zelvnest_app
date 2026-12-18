@@ -6,7 +6,6 @@ default_platform(:ios)
 BUNDLE_ID = "com.zelvnest"
 SCHEME = "zelvnest"
 PROJECT = "zelvnest.xcodeproj"
-FIREBASE_PLIST = File.expand_path("../zelvnest/GoogleService-Info.plist", __dir__)
 
 # Reads a secret, failing with a clear message when it is not set.
 def env!(name)
@@ -19,10 +18,6 @@ platform :ios do
   desc "Build a signed App Store build and upload it to TestFlight"
   lane :beta do
     team_id = env!("APPLE_TEAM_ID")
-
-    UI.user_error!("Missing #{FIREBASE_PLIST}") unless File.exist?(FIREBASE_PLIST)
-    firebase_id = get_info_plist_value(path: FIREBASE_PLIST, key: "BUNDLE_ID")
-    UI.user_error!("GoogleService-Info.plist is for #{firebase_id}, not #{BUNDLE_ID}") if firebase_id != BUNDLE_ID
 
     # Temporary keychain on CI so the signing certificate can be imported.
     setup_ci

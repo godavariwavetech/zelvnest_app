@@ -6,6 +6,7 @@
 // still sends some) is drawn by Android itself unless the app is open.
 //
 // Push must never block the app: nothing here throws, and tokens are never logged.
+import { Platform } from 'react-native';
 import {
   deleteToken,
   getInitialNotification,
@@ -18,6 +19,9 @@ import {
 } from '@react-native-firebase/messaging';
 import notifee, { AndroidImportance, AndroidStyle, EventType } from '@notifee/react-native';
 import { BASE_URL, ENDPOINTS } from '../api/config';
+
+// iOS has no Firebase app or push entitlement yet: see docs/ios-testflight.md.
+const PUSH_ENABLED = Platform.OS === 'android';
 
 // Android fixes a channel's sound when the channel is created, so a new sound needs a
 // new id. firebase.json names the same id for messages that Android draws itself.
@@ -107,6 +111,7 @@ async function saveToken(customerId, token) {
 
 /** Called once from index.js, outside the component tree. */
 export function registerBackgroundHandler() {
+  if (!PUSH_ENABLED) return;
   try {
     setBackgroundMessageHandler(getMessaging(), async message => {
       // Android has already drawn a message that has a notification block.
@@ -123,6 +128,7 @@ export function registerBackgroundHandler() {
 
 /** Registers this device's push token against the signed-in customer. */
 export async function registerDevice(customerId) {
+  if (!PUSH_ENABLED) return;
   activeCustomerId = customerId;
   try {
     await ensureChannel();
@@ -148,6 +154,7 @@ export async function registerDevice(customerId) {
 
 /** On logout: this phone must stop receiving the customer's order updates. */
 export async function unregisterDevice() {
+  if (!PUSH_ENABLED) return;
   activeCustomerId = null;
   pendingOrderId = null;
   try {
@@ -162,6 +169,7 @@ export async function unregisterDevice() {
  * onOpenOrder(orderId) is called with order_lst_t.id when a notification is tapped.
  */
 export function startPushListeners(customerId, onOpenOrder) {
+  if (!PUSH_ENABLED) return () => {};
   const stops = [];
   openOrderHandler = onOpenOrder || null;
   try {

@@ -36,6 +36,7 @@ let push, messaging, notifee, log;
 
 beforeEach(() => {
   jest.resetModules();
+  require('react-native').Platform.OS = 'android';
   jest.clearAllMocks();
   log = jest.spyOn(console, 'log').mockImplementation(() => {});
   messaging = require('@react-native-firebase/messaging');
@@ -104,6 +105,7 @@ test('the channel is created once, and not again when it already exists', async 
   expect(notifee.createChannel.mock.calls[0][0]).toMatchObject({ id: 'order_updates_v2', sound: 'order_chime' });
 
   jest.resetModules();
+  require('react-native').Platform.OS = 'android';
   const later = require('@notifee/react-native').default;
   later.getChannel.mockResolvedValueOnce({ id: 'order_updates_v2' });
   later.createChannel.mockClear();
@@ -135,4 +137,19 @@ test('a tap that started the app opens the order', async () => {
   push.startPushListeners(3331, open);
   await flush();
   expect(open).toHaveBeenCalledWith('7');
+});
+
+test('iOS: push is off, so nothing is registered and no permission is asked', async () => {
+  jest.resetModules();
+  require('react-native').Platform.OS = 'ios';
+  const iosNotifee = require('@notifee/react-native').default;
+  const iosPush = require('../src/services/push');
+  mockMsg.background = undefined;
+  iosPush.registerBackgroundHandler();
+  await iosPush.registerDevice(3331);
+  iosPush.startPushListeners(3331, jest.fn())();
+  await iosPush.unregisterDevice();
+  expect(mockMsg.background).toBeUndefined();
+  expect(iosNotifee.requestPermission).not.toHaveBeenCalled();
+  expect(global.fetch).not.toHaveBeenCalled();
 });
