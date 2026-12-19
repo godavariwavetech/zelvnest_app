@@ -1,0 +1,22 @@
+# Adding an address opens one popup from another.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 20000}
+- tapOn: "Address"
+- extendedWaitUntil: {visible: "(?s).*Currently selected.*|.*Use this address.*", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {point: "87%,93%"}
+- extendedWaitUntil: {visible: "(?s).*Enter location manually.*", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 50-address-choice
+- tapOn: "(?s).*Enter location manually.*"
+- extendedWaitUntil: {visible: "Full address", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 51-address-form
+- tapOn: "10-digit mobile number"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 52-address-form-keyboard

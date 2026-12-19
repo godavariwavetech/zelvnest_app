@@ -1,0 +1,20 @@
+# A restaurant opened from a category, then an item and the cart.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- runFlow: ../common/open-food.yaml
+- scrollUntilVisible: {element: "(?i)bakeries", timeout: 30000}
+- tapOn: {text: "(?i)bakeries", index: 0}
+- extendedWaitUntil: {visible: "Restaurants", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 70-food-category
+- scrollUntilVisible: {element: "(?s).*banglore ayyangar.*", timeout: 20000}
+- tapOn: "(?s).*banglore ayyangar.*"
+- extendedWaitUntil: {visible: "Menu", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 71-restaurant-from-category
+- tapOn: {point: "28%,36%"}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 72-food-details

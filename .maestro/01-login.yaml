@@ -20,9 +20,13 @@ appId: com.zelvnest
 - takeScreenshot: 04-login
 - tapOn: "9965822588"
 # Static test login from src/api/config.js: no SMS is sent.
+- waitForAnimationToEnd
 - inputText: "9988776655"
+- takeScreenshot: 80-login-keyboard
 - tapOn: "Continue"
 - extendedWaitUntil: {visible: "OTP Verification", timeout: 15000}
+- waitForAnimationToEnd
+- takeScreenshot: 81-otp
 # The OTP boxes have no labels. Resend (local only for the test number) focuses the first.
 - extendedWaitUntil: {visible: "Resend OTP", timeout: 90000}
 - tapOn: "Resend OTP"

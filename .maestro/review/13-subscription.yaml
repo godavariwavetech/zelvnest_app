@@ -1,0 +1,45 @@
+# Water subscription, up to its details. The create call is faked (no-orders.js).
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "waterplant"
+- waitForAnimationToEnd: {timeout: 12000}
+- tapOn: "(?s).*waterplanttest.*"
+- extendedWaitUntil: {visible: "Water Quantity", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: "(?s)Normal Tin.*"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 60-water-tin
+- runFlow:
+    when: {visible: "(?s).*(Normal|Cooling) Water.*"}
+    commands:
+      - tapOn: {text: "(?s).*(Normal|Cooling) Water.*", index: 0}
+- scrollUntilVisible: {element: "Select", timeout: 15000}
+- tapOn: "Select"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 61-water-selected
+- tapOn: "Continue"
+- extendedWaitUntil: {visible: "Choose Delivery Type", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 62-delivery-type
+- tapOn: "(?s).*Subscribe & Save.*"
+- tapOn: {text: "Continue", index: -1}
+- extendedWaitUntil: {visible: "Select Delivery Frequency", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 63-frequency
+- tapOn: "Continue"
+- extendedWaitUntil: {visible: "Confirm Subscription", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 64-summary
+- tapOn: "Confirm Subscription"
+- extendedWaitUntil: {visible: "Subscription Activated!", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 65-activated
+- tapOn: "View My Subscription"
+- extendedWaitUntil: {notVisible: "Subscription Activated!", timeout: 10000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 66-subscription-details

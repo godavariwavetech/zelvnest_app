@@ -30,11 +30,18 @@ jobs:
       LANG: en_US.UTF-8
       LC_ALL: en_US.UTF-8
       DEVICE: ${{ matrix.device }}
+      REVIEW: ${{ contains(github.event.head_commit.message, '[review]') }}
       MAESTRO_VERSION: 2.14.0
       MAESTRO_CLI_NO_ANALYTICS: '1'
       MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
     steps:
       - uses: actions/checkout@v4
+
+      # [review] in the commit message: check the screens in .maestro/review instead of
+      # taking store images. That build never sends an order to the server.
+      - name: Fake order calls
+        if: env.REVIEW == 'true'
+        run: node .maestro/review/no-orders.js
 
       # Editing only the flows reuses the app built earlier.
       - name: Restore built app
@@ -42,7 +49,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: build-sim/zelvnest.app
-          key: sim-app-${{ hashFiles('src/**', 'App.tsx', 'index.js', 'app.json', 'package-lock.json', 'patches/**', 'ios/**', 'Gemfile') }}
+          key: sim-app-${{ env.REVIEW == 'true' && 'review-' || '' }}${{ hashFiles('src/**', 'App.tsx', 'index.js', 'app.json', 'package-lock.json', 'patches/**', 'ios/**', 'Gemfile') }}
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -110,8 +117,11 @@ jobs:
             exit 1
           fi
           failed=""
-          for f in ../.maestro/*.yaml; do
-            n=$(basename "$f" .yaml); [ "$n" = 01-login ] && continue
+          FLOWS=$(cd ../.maestro && ls *.yaml | grep -v 01-login)
+          if [ "$REVIEW" = true ]; then FLOWS=$(cd ../.maestro && ls review/*.yaml); mkdir -p ../debug/review; fi
+          [ "$REVIEW${{ matrix.name }}" = trueipad ] && FLOWS=""   # only the login screen
+          for f in $FLOWS; do
+            n=${f%.yaml}
             run "$n" || { failed="$failed $n"; xcrun simctl io "$UDID" screenshot "../debug/$n-failed.png"; maestro --device "$UDID" hierarchy > "../debug/$n-hierarchy.json" || true; }
           done
           ls -l

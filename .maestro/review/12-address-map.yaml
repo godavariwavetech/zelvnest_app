@@ -1,0 +1,18 @@
+# Choosing an address on the map.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 20000}
+- tapOn: "Address"
+- extendedWaitUntil: {visible: "(?s).*Currently selected.*|.*Use this address.*", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {point: "87%,93%"}
+- extendedWaitUntil: {visible: "(?s).*Select on maps.*", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: "(?s).*Select on maps.*"
+- waitForAnimationToEnd: {timeout: 12000}
+- assertNotVisible: "Currently selected"
+- takeScreenshot: 53-address-map

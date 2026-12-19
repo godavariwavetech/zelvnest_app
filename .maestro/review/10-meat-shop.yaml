@@ -1,0 +1,24 @@
+# A shop page, an item and its cart.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "meat"
+- waitForAnimationToEnd: {timeout: 12000}
+- tapOn: "(?s).*meattest.*"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 45-meat-shop
+- tapOn: {text: "ADD", index: 0}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 46-meat-added
+- tapOn: "(?s).*\\bitems?\\b.*₹.*"
+- extendedWaitUntil: {visible: "Delivery Details", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 47-meat-cart
+- tapOn: "Change"
+- extendedWaitUntil: {visible: "(?s).*Use this address.*|.*Currently selected.*", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 48-cart-change-address

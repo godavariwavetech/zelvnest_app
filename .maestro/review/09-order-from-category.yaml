@@ -1,0 +1,32 @@
+# Order from a category page: two popups deep. The order call is faked (no-orders.js).
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "grocery"
+- waitForAnimationToEnd: {timeout: 12000}
+- tapOn: {text: "ADD", index: 0}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {text: "ADD", index: 0}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {text: "ADD", index: 0}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 40-grocery-added
+- tapOn: "(?s).*\\bitems?\\b.*₹.*"
+- extendedWaitUntil: {visible: "Delivery Details", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 41-grocery-cart
+- tapOn: "(?s).*Place Order.*"
+- extendedWaitUntil: {visible: "Order Confirmed!", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 42-order-confirmed
+- tapOn: "Track order"
+- extendedWaitUntil: {visible: "My Orders", timeout: 20000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 43-after-track-order
+- tapOn: "Home"
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 20000}
+- takeScreenshot: 44-home-after-order
