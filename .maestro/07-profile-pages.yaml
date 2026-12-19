@@ -1,0 +1,84 @@
+# Review shots, to check headers and bottom edges. Not for the App Store.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "My Account", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "My Account"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 20-my-account
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "My Subscription", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "My Subscription"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 21-my-subscription
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Address", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Address"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 22-address
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Wishlist", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Wishlist"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 23-wishlist
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Help & Support", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Help & Support"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 24-help
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "About Us", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "About Us"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 25-about
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Terms & Conditions", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Terms & Conditions"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 26-terms
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Privacy Policy", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Privacy Policy"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 27-privacy
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- scrollUntilVisible: {element: "Settings", visibilityPercentage: 100, timeout: 15000}
+- tapOn: "Settings"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 28-settings

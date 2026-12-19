@@ -2,17 +2,17 @@
 # differs between iPhone and iPad: try the next position if it has not opened.
 appId: com.zelvnest
 ---
-- tapOn: {point: "74%,43%"}
+- tapOn: {point: "74%,35%"}
 - waitForAnimationToEnd: {timeout: 5000}
 - runFlow:
     when: {visible: "(?s).*waterplant.*|Fast selling Products"}
     commands:
-      - tapOn: {point: "74%,39%"}
+      - tapOn: {point: "74%,38%"}
       - waitForAnimationToEnd: {timeout: 5000}
 - runFlow:
     when: {visible: "(?s).*waterplant.*|Fast selling Products"}
     commands:
-      - tapOn: {point: "74%,35%"}
+      - tapOn: {point: "74%,32%"}
 - scrollUntilVisible: {element: "Popular Restaurants Near You", timeout: 30000}
 - scrollUntilVisible: {element: "(?s)HI, .*", direction: UP, timeout: 30000}
 - waitForAnimationToEnd: {timeout: 8000}

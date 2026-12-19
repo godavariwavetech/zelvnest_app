@@ -1,0 +1,38 @@
+# Review shots, to check headers and bottom edges. Not for the App Store.
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "grocery"
+- waitForAnimationToEnd: {timeout: 12000}
+- takeScreenshot: 30-grocery
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "meat"
+- waitForAnimationToEnd: {timeout: 12000}
+- takeScreenshot: 31-meat
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "vegetables"
+- waitForAnimationToEnd: {timeout: 12000}
+- takeScreenshot: 32-vegetables
+- launchApp: {stopApp: true}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 6000}
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 5000}
+- tapOn: "waterplant"
+- waitForAnimationToEnd: {timeout: 12000}
+- takeScreenshot: 33-water-plants
+- tapOn: {point: "50%,30%"}
+- waitForAnimationToEnd: {timeout: 10000}
+- takeScreenshot: 34-water-plant
