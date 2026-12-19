@@ -9,7 +9,7 @@ import {
   ScrollView,
   RefreshControl,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import LinearGradient from '../components/LinearGradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { 
@@ -335,6 +335,15 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
         )}
       </ScrollView>
 
+      {/* Keeps the clock and battery readable when content scrolls under them. */}
+      <View
+        pointerEvents="none"
+        style={[
+          styles.statusBarCover,
+          { height: insets.top, backgroundColor: theme.background[0] },
+        ]}
+      />
+
       {/* Floating cart bar — shows for both tabs since all items (grocery + food)
           now go to the same DailyNeedsCart */}
       {(cartCount > 0) && (
@@ -387,6 +396,13 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+
+  statusBarCover: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
 
   // Themed top section (header + cards)

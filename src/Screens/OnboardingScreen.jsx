@@ -102,7 +102,11 @@ const OnboardingScreen = ({ onDone }) => {
   };
 
   return (
-    <SafeAreaView style={styles.safeContainer} edges={['left', 'right']}>
+    <SafeAreaView
+      // The artwork is shifted up, so its colour has to continue below it.
+      style={[styles.safeContainer, { backgroundColor: slide.bgColor }]}
+      edges={['left', 'right']}
+    >
       <ImageBackground
         source={slide.bg}
         style={[styles.bg, { backgroundColor: slide.bgColor }]}
