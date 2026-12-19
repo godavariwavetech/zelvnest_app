@@ -286,6 +286,8 @@ const Address = ({ onBack, customer, location, address: selectedAddress, onSelec
         <TouchableOpacity
           style={styles.overlay}
           activeOpacity={1}
+          // Lets VoiceOver reach the options instead of reading the sheet as one button.
+          accessible={false}
           onPress={() => setPickerOpen(false)}
         >
           <View style={styles.sheet}>

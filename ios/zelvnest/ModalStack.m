@@ -8,7 +8,11 @@
 // Here all open Modals form one stack, in the order they were opened, as on
 // Android. Opening or closing one updates the stack one animation at a time.
 // React Native has two methods for showing and hiding a Modal's screen; this
-// file replaces them and nothing else.
+// file replaces them.
+//
+// A full-screen Modal also made iOS take the page behind it off the screen, and
+// React Native does not open a Modal from a page that is off the screen. Such
+// Modals are now shown over the page, which looks the same.
 
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
@@ -224,6 +228,16 @@
   method_setImplementation(hide, imp_implementationWithBlock(^(UIView *view, UIViewController *screen, BOOL animated, void (^completion)(void)) {
     [ZVModalStack.shared hide:screen animated:animated completion:completion];
   }));
+  Class screen = NSClassFromString(@"RCTFabricModalHostViewController");
+  SEL setStyle = @selector(setModalPresentationStyle:);
+  Method original = class_getInstanceMethod(screen, setStyle);
+  if (original) {
+    void (*setOriginal)(id, SEL, UIModalPresentationStyle) = (void *)method_getImplementation(original);
+    // Adds the method to React Native's class only; UIViewController is untouched.
+    class_replaceMethod(screen, setStyle, imp_implementationWithBlock(^(UIViewController *modal, UIModalPresentationStyle style) {
+      setOriginal(modal, setStyle, style == UIModalPresentationFullScreen ? UIModalPresentationOverFullScreen : style);
+    }), method_getTypeEncoding(original));
+  }
   NSLog(@"[ModalStack] installed");
 }
 
