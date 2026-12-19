@@ -17,12 +17,19 @@ permissions:
 
 jobs:
   screenshots:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: iphone, device: iPhone 17 Pro Max}      # 1320 x 2868, 6.9-inch
+          - {name: ipad, device: iPad Pro 13-inch (M5)}    # 2064 x 2752, 13-inch
+    name: ${{ matrix.name }}
     runs-on: macos-15
     timeout-minutes: 75
     env:
       LANG: en_US.UTF-8
       LC_ALL: en_US.UTF-8
-      DEVICE: iPhone 17 Pro Max # 1320 x 2868, Apple's 6.9-inch size
+      DEVICE: ${{ matrix.device }}
       MAESTRO_VERSION: 2.14.0
       MAESTRO_CLI_NO_ANALYTICS: '1'
       MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
@@ -85,6 +92,11 @@ jobs:
       - name: Take screenshots
         run: |
           xcrun simctl bootstatus "$UDID"
+          if [ "${{ matrix.name }}" = ipad ]; then
+            # The app ships as iPhone only. Turn on iPad layout in this copy alone.
+            plutil -replace UIDeviceFamily -json "[1,2]" build-sim/zelvnest.app/Info.plist
+            codesign --force --sign - build-sim/zelvnest.app
+          fi
           xcrun simctl install "$UDID" build-sim/zelvnest.app
           xcrun simctl privacy "$UDID" grant location com.zelvnest
           xcrun simctl location "$UDID" set 16.998,81.798   # Rajahmundry, a served area
@@ -110,8 +122,9 @@ jobs:
         if: always()
         run: |
           [ -d shots ] || exit 0
-          find debug -size +3M -delete
+          mkdir -p shots && find debug -path '*takeScreenshot*' -name '*.png' -exec mv {} shots/ \;
+          find debug \( -name '*.log' -o -path '*/screenshots/*' \) -delete
           echo "::group::Archive"
-          tar czf - shots debug | base64 | tr -d '\n' | fold -w 8000 | sed 's/^/SHOTTGZ /'
+          COPYFILE_DISABLE=1 tar czf - shots debug | base64 | tr -d '\n' | fold -w 8000 | sed 's/^/SHOTTGZ /'
           echo
           echo "::endgroup::"

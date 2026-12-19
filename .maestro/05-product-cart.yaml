@@ -1,21 +1,23 @@
 appId: com.zelvnest
 ---
 - launchApp: {stopApp: true}
-- extendedWaitUntil: {visible: "My orders", timeout: 60000}
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
-- waitForAnimationToEnd: {timeout: 8000}
 - scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
-- tapOn: {point: "20%,62%"}
+- waitForAnimationToEnd: {timeout: 8000}
+# Each product card is one element; the points are positions inside it.
+- tapOn: {text: "(?s).*ADD, .*", index: 0, point: "30%,20%"}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 10-product-details
 - launchApp: {stopApp: true}
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
 - scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
-- tapOn: {text: "ADD", index: 0}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {text: "(?s).*ADD, .*", index: 0, point: "72%,56%"}
 - tapOn: {text: "Add to Cart", optional: true}
+- extendedWaitUntil: {visible: "(?s).*\\bitems?\\b.*₹.*", timeout: 15000}
 - waitForAnimationToEnd: {timeout: 5000}
 - takeScreenshot: 11-added-to-cart
-- tapOn: "(?s).*(items?|Items?).*₹.*"
+- tapOn: "(?s).*\\bitems?\\b.*₹.*"
 - extendedWaitUntil: {visible: "Cart", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 12-cart

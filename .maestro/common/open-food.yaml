@@ -1,0 +1,18 @@
+# The Food card is an image without a label, so tap by position. Its height
+# differs between iPhone and iPad: try the next position if it has not opened.
+appId: com.zelvnest
+---
+- tapOn: {point: "74%,43%"}
+- waitForAnimationToEnd: {timeout: 5000}
+- runFlow:
+    when: {visible: "(?s).*waterplant.*|Fast selling Products"}
+    commands:
+      - tapOn: {point: "74%,39%"}
+      - waitForAnimationToEnd: {timeout: 5000}
+- runFlow:
+    when: {visible: "(?s).*waterplant.*|Fast selling Products"}
+    commands:
+      - tapOn: {point: "74%,35%"}
+- scrollUntilVisible: {element: "Popular Restaurants Near You", timeout: 30000}
+- scrollUntilVisible: {element: "(?s)HI, .*", direction: UP, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 8000}
