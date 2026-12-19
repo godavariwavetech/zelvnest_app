@@ -100,17 +100,18 @@ jobs:
           failed=""
           for f in ../.maestro/*.yaml; do
             n=$(basename "$f" .yaml); [ "$n" = 01-login ] && continue
-            run "$n" || { failed="$failed $n"; maestro --device "$UDID" hierarchy > "../debug/$n-hierarchy.json" || true; }
+            run "$n" || { failed="$failed $n"; xcrun simctl io "$UDID" screenshot "../debug/$n-failed.png"; maestro --device "$UDID" hierarchy > "../debug/$n-hierarchy.json" || true; }
           done
           ls -l
           [ -z "$failed" ] || { echo "::error::Flows failed:$failed"; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      # The account's artifact storage can be full, so the images go in the log as base64.
+      - name: Export screenshots
         if: always()
-        with:
-          name: ios-screenshots
-          path: |
-            shots
-            debug
-          if-no-files-found: ignore
-          retention-days: 14
+        run: |
+          [ -d shots ] || exit 0
+          find debug -size +3M -delete
+          echo "::group::Archive"
+          tar czf - shots debug | base64 | tr -d '\n' | fold -w 8000 | sed 's/^/SHOTTGZ /'
+          echo
+          echo "::endgroup::"

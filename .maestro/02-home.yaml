@@ -1,6 +1,6 @@
 appId: com.zelvnest
 ---
-- launchApp: {stopApp: true, permissions: {location: allow}}
+- launchApp: {stopApp: true}
 - extendedWaitUntil: {visible: "My orders", timeout: 60000}
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
 - waitForAnimationToEnd: {timeout: 8000}

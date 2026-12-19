@@ -2,7 +2,6 @@ appId: com.zelvnest
 ---
 - launchApp:
     clearState: true
-    permissions: {location: allow}
 - extendedWaitUntil: {visible: "Skip", timeout: 60000}
 - waitForAnimationToEnd
 - takeScreenshot: 01-welcome-groceries
