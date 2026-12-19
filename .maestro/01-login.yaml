@@ -5,11 +5,11 @@ appId: com.zelvnest
 - extendedWaitUntil: {visible: "Skip", timeout: 60000}
 - waitForAnimationToEnd
 - takeScreenshot: 01-welcome-groceries
-- swipe: {start: "85%,45%", end: "15%,45%", duration: 300}
+- tapOn: {point: "50%,86%"}
 - extendedWaitUntil: {visible: "(?s).*Best Food.*", timeout: 10000}
 - waitForAnimationToEnd
 - takeScreenshot: 02-welcome-food
-- swipe: {start: "85%,45%", end: "15%,45%", duration: 300}
+- tapOn: {point: "50%,86%"}
 - extendedWaitUntil: {visible: "(?s).*Safe Drinking.*", timeout: 10000}
 - waitForAnimationToEnd
 - takeScreenshot: 03-welcome-water
