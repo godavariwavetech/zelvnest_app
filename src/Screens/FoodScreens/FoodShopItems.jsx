@@ -681,8 +681,13 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           <View style={styles.heroBottomContent}>
             {/* Delivery, Distance, Location */}
             <Text style={styles.heroMeta} numberOfLines={1}>
-              {shop.delivery_time || '24 mins'} | {shop.distance || '3.0'} km |{' '}
-              {shop.area}
+              {[
+                shop.delivery_time || '24 mins',
+                `${Number(shop.distance || 3).toFixed(1)} km`,
+                shop.area,
+              ]
+                .filter(Boolean)
+                .join(' | ')}
             </Text>
 
             {/* Rating */}

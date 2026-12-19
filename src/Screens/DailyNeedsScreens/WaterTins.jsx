@@ -11,10 +11,9 @@ import {
   StatusBar,
   Alert,
   ActivityIndicator,
-  SafeAreaView,
   RefreshControl,
 } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
+import LinearGradient from '../../components/LinearGradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   widthPercentageToDP as wp,
@@ -316,7 +315,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <SafeAreaView style={styles.root}>
+      <View style={styles.root}>
         <StatusBar translucent backgroundColor="transparent" barStyle="light-content" />
 
         <ScrollView
@@ -474,7 +473,7 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
             <Text style={styles.addBtnText}>Continue</Text>
           </TouchableOpacity>
         </View>
-      </SafeAreaView>
+      </View>
 
         {/* Delivery Type Modal */}
         <Modal
