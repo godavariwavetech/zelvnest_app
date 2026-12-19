@@ -250,7 +250,8 @@ const GroceryScreen = ({
   onClear, 
   customer, 
   location, 
-  onOpenProfileScreen 
+  onOpenProfileScreen,
+  onOpenCart,
 }) => {
   const [showProducts, setShowProducts] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('c1');
@@ -1077,7 +1078,7 @@ const GroceryScreen = ({
         cartEntries={Object.values(cart)}
         cartCount={Object.values(cart).reduce((s, e) => s + e.qty, 0)}
         cartTotal={Object.values(cart).reduce((s, e) => s + (Number(e.item.price) || 0) * e.qty, 0)}
-        onCartPress={() => {}}
+        onCartPress={onOpenCart}
       />
       </View>
     </SafeAreaView>

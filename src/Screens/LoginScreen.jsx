@@ -20,9 +20,9 @@ import {
 } from 'react-native-responsive-screen';
 import { sendLoginOtp } from '../api/auth';
 import { getTestLoginOtp } from '../api/config';
+import LoginFooter from '../components/LoginFooter';
 
 const loginBg = require('../assets/loginBgImg.png');
-const loginFooter = require('../assets/LoginFooterImg.png');
 
 const PRIMARY = '#0C97A7';
 const TEXT_DARK = '#1A1A1A';
@@ -82,7 +82,7 @@ function LoginScreen({ onContinue }) {
       {/* Fixed artwork: illustration pinned to the top, footer pinned to the
           bottom. Both are absolute, so they stay put when the keyboard opens. */}
       <Image source={loginBg} style={styles.bgImg} resizeMode="cover" />
-      <Image source={loginFooter} style={styles.footerImg} resizeMode="contain" />
+      <LoginFooter />
 
       {/* Only the card moves: it shifts up when the keyboard appears. On
           Android, behavior="height" fights the system's adjustResize and causes
@@ -237,13 +237,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   // Footer artwork pinned to the bottom; stays fixed when the keyboard opens.
-  footerImg: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    width: wp('100%'),
-    height: hp('26%'),
-  },
 });
 
 export default LoginScreen;

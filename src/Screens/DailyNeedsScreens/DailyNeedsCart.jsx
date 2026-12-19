@@ -2187,7 +2187,7 @@ const DailyNeedsCart = ({
         cartEntries={entries}
         cartCount={entries.reduce((s, e) => s + (e.qty || e.quantity_count || 1), 0)}
         cartTotal={entries.reduce((s, e) => s + (Number(e.item.price) || 0) * (e.qty || e.quantity_count || 1), 0)}
-        onCartPress={() => {}}
+        onCartPress={() => setDetailProduct(null)}
       />
       </View>
     </Modal>

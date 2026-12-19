@@ -324,6 +324,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
             customer={customer}
             location={location}
             onOpenProfileScreen={onOpenProfileScreen}
+            onOpenCart={() => setCartOpen(true)}
           />
         ) : (
           <FoodScreen
@@ -455,16 +456,15 @@ const styles = StyleSheet.create({
   // Cards (real banner images, side by side)
   cards: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    // Both cards end on the same line, so the selected one meets the search bar.
+    alignItems: 'stretch',
     position: 'relative',
     top: -14,
     // marginHorizontal: 12,
     // paddingHorizontal: 12,
   },
   cardWrapper: {
-    aspectRatio: 738 / 400,
     paddingVertical: 0,
-    
     marginHorizontal: 0,
     // borderTopLeftRadius: 16,
     // borderTopRightRadius: 16,
@@ -530,9 +530,10 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 16,
     backgroundColor: '#BDE8F3',
   },
+  // Same shape as the uploaded card banners, so their text is not cut off.
   cardImage: {
     width: '100%',
-    height: '100%',
+    aspectRatio: 2760 / 1244,
     marginVertical: 0,
     borderRadius: wp('2%')
     // marginHorizontal: wp('1%')

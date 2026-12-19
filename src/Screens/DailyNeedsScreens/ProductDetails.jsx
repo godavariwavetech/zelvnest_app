@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import CartBar from '../../components/CartBar';
+import { openCartFromDetails } from '../../utils/openCartFromDetails';
 import { cartKeyOf, qtyOf, findCartKey } from '../../utils/groceryCart';
 import {
   isItemUnavailable,
@@ -318,7 +319,7 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
             entries={cartEntries}
             count={cartCount}
             total={cartTotal}
-            onPress={onCartPress}
+            onPress={() => openCartFromDetails(onClose, onCartPress)}
             hasBottomTab={false}
             style={{ bottom: bottomBarH + hp('1.5%') }}
           />

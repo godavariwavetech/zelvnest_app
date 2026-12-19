@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CartBar from '../../components/CartBar';
+import { openCartFromDetails } from '../../utils/openCartFromDetails';
 import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
 import {
   widthPercentageToDP as wp,
@@ -212,7 +213,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
             entries={cartEntries} 
             count={cartCount} 
             total={cartTotal} 
-            onPress={onCartPress}
+            onPress={() => openCartFromDetails(onClose, onCartPress)}
             hasBottomTab={false}
           />
         )}
