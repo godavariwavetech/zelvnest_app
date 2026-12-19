@@ -11,7 +11,7 @@ appId: com.zelvnest
 - tapOn: "(?s).*meattest.*"
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 45-meat-shop
-- tapOn: {text: "ADD", index: 0}
+- tapOn: {point: "40%,53%"}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 46-meat-added
 - tapOn: "(?s).*\\bitems?\\b.*₹.*"

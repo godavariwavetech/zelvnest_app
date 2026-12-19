@@ -111,7 +111,8 @@ jobs:
           mkdir -p shots debug && cd shots
           run() { maestro --device "$UDID" test --debug-output "../debug/$1" --flatten-debug-output "../.maestro/$1.yaml"; }
           # Everything after the login flow relies on its saved session.
-          if ! run 01-login; then
+          # The test tool sometimes fails to start on a busy machine: try twice.
+          if ! run 01-login && ! run 01-login; then
             maestro --device "$UDID" hierarchy > ../debug/login-hierarchy.json || true
             xcrun simctl io "$UDID" screenshot ../debug/login-failed.png
             exit 1

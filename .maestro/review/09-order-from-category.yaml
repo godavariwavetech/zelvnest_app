@@ -8,11 +8,12 @@ appId: com.zelvnest
 - waitForAnimationToEnd: {timeout: 5000}
 - tapOn: "grocery"
 - waitForAnimationToEnd: {timeout: 12000}
-- tapOn: {text: "ADD", index: 0}
+# iOS reads each product card as one element, so ADD is tapped by position.
+- tapOn: {point: "50%,35%"}
 - waitForAnimationToEnd: {timeout: 8000}
-- tapOn: {text: "ADD", index: 0}
+- tapOn: {point: "88%,35%"}
 - waitForAnimationToEnd: {timeout: 8000}
-- tapOn: {text: "ADD", index: 0}
+- tapOn: {point: "50%,60%"}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 40-grocery-added
 - tapOn: "(?s).*\\bitems?\\b.*₹.*"

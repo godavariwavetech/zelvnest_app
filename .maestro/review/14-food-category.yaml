@@ -10,8 +10,11 @@ appId: com.zelvnest
 - extendedWaitUntil: {visible: "Restaurants", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 70-food-category
-- scrollUntilVisible: {element: "(?s).*banglore ayyangar.*", timeout: 20000}
-- tapOn: "(?s).*banglore ayyangar.*"
+# The bakeries category has no restaurants.
+- tapOn: "Non Veg"
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 74-food-non-veg
+- tapOn: {point: "50%,50%"}
 - extendedWaitUntil: {visible: "Menu", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 71-restaurant-from-category
