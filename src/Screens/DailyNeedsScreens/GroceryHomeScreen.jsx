@@ -1322,17 +1322,31 @@ const styles = StyleSheet.create({
   },
 
   // ---- Recently Watched (2-column grid) ----
-  recentGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    paddingHorizontal: wp('4%'),
-  },
-  recentCard: {
-    width: '48%',
-    marginRight: 0,
-    marginBottom: 14,
-  },
+  // recentGrid: {
+  //   flexDirection: 'row',
+  //   flexWrap: 'wrap',
+  //   justifyContent: 'space-between',
+  //   paddingHorizontal: wp('4%'),
+  // },
+  // recentCard: {
+  //   width: '48%',
+  //   marginRight: 0,
+  //   marginBottom: 14,
+  // },
+
+// ---- Recently Watched (3-column grid) ----
+recentGrid: {
+  flexDirection: 'row',
+  flexWrap: 'wrap',
+  justifyContent: 'space-between',
+  paddingHorizontal: wp('3%'),
+},
+
+recentCard: {
+  width: '31.5%',
+  marginRight: 0,
+  marginBottom: 12,
+},
 
   // ---- Need Help? card (end of screen) ----
   helpCard: {
@@ -1411,7 +1425,7 @@ const styles = StyleSheet.create({
   },
   productImage: {
     width: '100%',
-    height: wp('28%'),
+    height: wp('25%'),
     borderRadius: 10,
     justifyContent: 'center',
     alignItems: 'center',
@@ -1473,7 +1487,7 @@ const styles = StyleSheet.create({
     tintColor: '#9E9E9E',
   },
   productName: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
     color: '#1A1A1A',
     marginTop: 8,
@@ -1486,7 +1500,7 @@ const styles = StyleSheet.create({
     alignItems: 'baseline',
   },
   price: {
-    fontSize: 15,
+    fontSize: 13,
     fontWeight: '700',
     color: '#1A1A1A',
   },

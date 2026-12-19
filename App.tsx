@@ -27,6 +27,7 @@ import useHardwareBack from './src/hooks/useHardwareBack';
 import { registerDevice, startPushListeners, unregisterDevice } from './src/services/push';
 import { LanguageProvider } from './src/context/LanguageContext';
 import { OrderNavProvider } from './src/context/OrderNavContext';
+import { getMessaging } from '@react-native-firebase/messaging';
 
 function App() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -81,7 +82,19 @@ function App() {
   // blank out the customer's address. Nothing is auto-selected either: if no
   // address was persisted, Home stays empty until the customer picks one.
   const addressRevalidated = useRef(false);
+
+  const gerFcmToken = async () => {
+    try {
+      const token = await getMessaging().getToken();  
+    console.log('FCM Token:', token);
+    } catch (error) {
+      console.error('Error getting FCM token:', error);
+    } 
+
+  };
+
   useEffect(() => {
+    gerFcmToken();
     if (!hydrated || !loggedIn || addressRevalidated.current) return;
     const customerId = customer?.customer_id ?? customer?.id;
     if (!customerId || address?.id == null) return;
