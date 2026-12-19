@@ -5,6 +5,10 @@ appId: com.zelvnest
 - waitForAnimationToEnd: {timeout: 8000}
 - runFlow: common/open-food.yaml
 - takeScreenshot: 07-food-home
+- extendedWaitUntil: {visible: "never shown", timeout: 1800, optional: true}
+- takeScreenshot: 07-food-home-b
+- extendedWaitUntil: {visible: "never shown", timeout: 1800, optional: true}
+- takeScreenshot: 07-food-home-c
 - scrollUntilVisible: {element: "Explore Shops", centerElement: true, timeout: 30000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 08-food-shops

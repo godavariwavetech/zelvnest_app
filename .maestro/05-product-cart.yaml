@@ -8,6 +8,11 @@ appId: com.zelvnest
 - tapOn: {text: "(?s).*ADD, .*", index: 0, point: "30%,20%"}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 10-product-details
+# The cart has to open from a product page too; iOS used to ignore this tap.
+- tapOn: "Add to cart"
+- extendedWaitUntil: {visible: "(?s).*\\bitems?\\b.*₹.*", timeout: 15000}
+- tapOn: "(?s).*\\bitems?\\b.*₹.*"
+- extendedWaitUntil: {visible: "Delivery Details", timeout: 20000}
 - launchApp: {stopApp: true}
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
 - scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}

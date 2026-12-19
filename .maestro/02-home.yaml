@@ -4,7 +4,12 @@ appId: com.zelvnest
 - extendedWaitUntil: {visible: "My orders", timeout: 60000}
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
 - waitForAnimationToEnd: {timeout: 8000}
+# The banner rotates and one slide is a test image, so keep a few to choose from.
 - takeScreenshot: 05-home-daily-needs
+- extendedWaitUntil: {visible: "never shown", timeout: 1800, optional: true}
+- takeScreenshot: 05-home-daily-needs-b
+- extendedWaitUntil: {visible: "never shown", timeout: 1800, optional: true}
+- takeScreenshot: 05-home-daily-needs-c
 - scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 06-fast-selling
