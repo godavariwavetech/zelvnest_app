@@ -1,0 +1,116 @@
+name: iOS Screenshots
+
+# Takes full-size App Store screenshots in an iPhone simulator. No iPhone, signing or
+# upload involved. Flows are in .maestro/ and use the app's static test login.
+# They read live data and never go past the cart, so no order is placed.
+on:
+  push:
+    branches: [ios-screenshots]
+  workflow_dispatch:
+
+concurrency:
+  group: ios-screenshots
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      DEVICE: iPhone 17 Pro Max # 1320 x 2868, Apple's 6.9-inch size
+      MAESTRO_VERSION: 2.14.0
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Editing only the flows reuses the app built earlier.
+      - name: Restore built app
+        id: app
+        uses: actions/cache/restore@v4
+        with:
+          path: build-sim/zelvnest.app
+          key: sim-app-${{ hashFiles('src/**', 'App.tsx', 'index.js', 'app.json', 'package-lock.json', 'patches/**', 'ios/**', 'Gemfile') }}
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Start simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r --arg d "$DEVICE" '[.devices | to_entries | sort_by(.key) | reverse[] | select(.key | contains("iOS")) | .value[] | select(.name == $d)][0].udid')
+          [ "$UDID" != null ] || { xcrun simctl list devices available; exit 1; }
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+
+      - uses: actions/setup-node@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.app.outputs.cache-hit != 'true'
+        run: npm ci
+      - uses: ruby/setup-ruby@v1
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+      - name: Build for simulator
+        if: steps.app.outputs.cache-hit != 'true'
+        run: |
+          (cd ios && bundle exec pod install)
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          xcodebuild build -workspace ios/zelvnest.xcworkspace -scheme zelvnest -configuration Release \
+            -destination "id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO > "$LOG" 2>&1 \
+            || { grep -nE "error:|Undefined symbol|ld: " "$LOG" | sort -u | head -50; tail -n 40 "$LOG"; exit 1; }
+          mkdir -p build-sim && cp -R "$RUNNER_TEMP/dd/Build/Products/Release-iphonesimulator/zelvnest.app" build-sim/
+          test -f build-sim/zelvnest.app/main.jsbundle
+      - uses: actions/cache/save@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: build-sim/zelvnest.app
+          key: ${{ steps.app.outputs.cache-primary-key }}
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Take screenshots
+        run: |
+          xcrun simctl bootstatus "$UDID"
+          xcrun simctl install "$UDID" build-sim/zelvnest.app
+          xcrun simctl privacy "$UDID" grant location com.zelvnest
+          xcrun simctl location "$UDID" set 16.998,81.798   # Rajahmundry, a served area
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularMode active --cellularBars 4
+          mkdir -p shots debug && cd shots
+          run() { maestro --device "$UDID" test --debug-output "../debug/$1" --flatten-debug-output "../.maestro/$1.yaml"; }
+          # Everything after the login flow relies on its saved session.
+          if ! run 01-login; then
+            maestro --device "$UDID" hierarchy > ../debug/login-hierarchy.json || true
+            xcrun simctl io "$UDID" screenshot ../debug/login-failed.png
+            exit 1
+          fi
+          failed=""
+          for f in ../.maestro/*.yaml; do
+            n=$(basename "$f" .yaml); [ "$n" = 01-login ] && continue
+            run "$n" || { failed="$failed $n"; maestro --device "$UDID" hierarchy > "../debug/$n-hierarchy.json" || true; }
+          done
+          ls -l
+          [ -z "$failed" ] || { echo "::error::Flows failed:$failed"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-screenshots
+          path: |
+            shots
+            debug
+          if-no-files-found: ignore
+          retention-days: 14

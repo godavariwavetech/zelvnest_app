@@ -1,0 +1,10 @@
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true, permissions: {location: allow}}
+- extendedWaitUntil: {visible: "My orders", timeout: 60000}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 05-home-daily-needs
+- scrollUntilVisible: {element: "Fast selling Products", centerElement: true, timeout: 30000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 06-fast-selling

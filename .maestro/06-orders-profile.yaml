@@ -1,0 +1,13 @@
+appId: com.zelvnest
+---
+- launchApp: {stopApp: true, permissions: {location: allow}}
+- extendedWaitUntil: {visible: "My orders", timeout: 60000}
+- extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: "My orders"
+- waitForAnimationToEnd: {timeout: 10000}
+- takeScreenshot: 13-my-orders
+- tapOn: "Profile"
+- extendedWaitUntil: {visible: "My Profile", timeout: 15000}
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 14-profile

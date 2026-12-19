@@ -1,0 +1,35 @@
+appId: com.zelvnest
+---
+- launchApp:
+    clearState: true
+    permissions: {location: allow}
+- extendedWaitUntil: {visible: "Skip", timeout: 60000}
+- waitForAnimationToEnd
+- takeScreenshot: 01-welcome-groceries
+- swipe: {start: "85%,45%", end: "15%,45%", duration: 300}
+- extendedWaitUntil: {visible: "(?s).*Best Food.*", timeout: 10000}
+- waitForAnimationToEnd
+- takeScreenshot: 02-welcome-food
+- swipe: {start: "85%,45%", end: "15%,45%", duration: 300}
+- extendedWaitUntil: {visible: "(?s).*Safe Drinking.*", timeout: 10000}
+- waitForAnimationToEnd
+- takeScreenshot: 03-welcome-water
+- tapOn: "Skip"
+# Two splash screens play before login.
+- extendedWaitUntil: {visible: "Login with your mobile number", timeout: 30000}
+- waitForAnimationToEnd
+- takeScreenshot: 04-login
+- tapOn: "9965822588"
+# Static test login from src/api/config.js: no SMS is sent.
+- inputText: "9988776655"
+- tapOn: "Continue"
+- extendedWaitUntil: {visible: "OTP Verification", timeout: 15000}
+# The OTP boxes have no labels. Resend (local only for the test number) focuses the first.
+- extendedWaitUntil: {visible: "Resend OTP", timeout: 90000}
+- tapOn: "Resend OTP"
+- inputText: "4"
+- inputText: "3"
+- inputText: "2"
+- inputText: "1"
+- tapOn: "Continue"
+- extendedWaitUntil: {visible: "My orders", timeout: 60000}
