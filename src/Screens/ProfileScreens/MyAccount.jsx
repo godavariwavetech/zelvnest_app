@@ -349,7 +349,7 @@ const MyAccount = ({ customer, onBack, onLogout, onCustomerUpdate }) => {
               label="Mobile Number"
               value={form.mobile}
               onChangeText={set('mobile')}
-              keyboardType="phone-pad"
+              keyboardType="number-pad"
               editing={editing}
             />
             <LabeledInput

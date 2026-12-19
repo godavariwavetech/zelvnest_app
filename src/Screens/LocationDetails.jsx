@@ -289,7 +289,7 @@ const LocationDetails = ({ customer, onSaved, onBack, location: locationProp, in
             onChangeText={setMobile}
             placeholder="10-digit mobile number"
             placeholderTextColor="#AAB2B6"
-            keyboardType="phone-pad"
+            keyboardType="number-pad"
             maxLength={10}
           />
           {!!mobile && (

@@ -106,7 +106,7 @@ function LoginScreen({ onContinue }) {
                 style={styles.input}
                 placeholder="9965822588"
                 placeholderTextColor="#9CA3AF"
-                keyboardType="phone-pad"
+                keyboardType="number-pad"
                 maxLength={10}
                 value={phone}
                 onChangeText={setPhone}
