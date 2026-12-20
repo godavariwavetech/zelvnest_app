@@ -33,7 +33,7 @@ jobs:
       REVIEW: ${{ contains(github.event.head_commit.message, '[review]') }}
       MAESTRO_VERSION: 2.14.0
       MAESTRO_CLI_NO_ANALYTICS: '1'
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: '600000'
     steps:
       - uses: actions/checkout@v4
 

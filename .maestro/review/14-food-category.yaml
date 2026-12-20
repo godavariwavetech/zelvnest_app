@@ -5,7 +5,7 @@ appId: com.zelvnest
 - extendedWaitUntil: {visible: "Explore All Stores", timeout: 60000}
 - waitForAnimationToEnd: {timeout: 6000}
 - runFlow: ../common/open-food.yaml
-- scrollUntilVisible: {element: "(?i)bakeries", timeout: 30000}
+- scrollUntilVisible: {element: "(?i)bakeries", centerElement: true, timeout: 30000} # clear of the cart bar
 - tapOn: {text: "(?i)bakeries", index: 0}
 - extendedWaitUntil: {visible: "Restaurants", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}

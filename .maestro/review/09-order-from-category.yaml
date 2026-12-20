@@ -10,13 +10,14 @@ appId: com.zelvnest
 - waitForAnimationToEnd: {timeout: 12000}
 # iOS reads each product card as one element, so ADD is tapped by position.
 - tapOn: {point: "50%,35%"}
+- extendedWaitUntil: {visible: "Add to Cart", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
-- tapOn: {point: "88%,35%"}
-- waitForAnimationToEnd: {timeout: 8000}
-- tapOn: {point: "50%,60%"}
+- takeScreenshot: 39-size-picker
+- tapOn: "(?s)10 Kg.*"
+- tapOn: "Add to Cart"
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 40-grocery-added
-- tapOn: "(?s).*\\bitems?\\b.*₹.*"
+- tapOn: {point: "76%,85%"} # cart bar
 - extendedWaitUntil: {visible: "Delivery Details", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 41-grocery-cart

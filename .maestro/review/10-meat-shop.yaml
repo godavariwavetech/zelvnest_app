@@ -14,7 +14,12 @@ appId: com.zelvnest
 - tapOn: {point: "40%,53%"}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 46-meat-added
-- tapOn: "(?s).*\\bitems?\\b.*₹.*"
+- tapOn: {point: "76%,64%"} # a photo opens the item
+- waitForAnimationToEnd: {timeout: 8000}
+- takeScreenshot: 49-meat-details
+- tapOn: {point: "10%,11%"} # back
+- waitForAnimationToEnd: {timeout: 8000}
+- tapOn: {point: "76%,85%"} # cart bar
 - extendedWaitUntil: {visible: "Delivery Details", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 47-meat-cart
