@@ -32,6 +32,7 @@ const money = n =>
 const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, shopStatusMap = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {
   const insets = useSafeAreaInsets();
   const [qty, setQty] = useState(0);
+  const [bottomBarH, setBottomBarH] = useState(0);
 
   // Check if product's shop is inactive
   const shopId = product ? String(product.shop_id || '0') : null;
@@ -105,7 +106,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
 
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: cartCount > 0 ? hp('8%') : hp('2%') }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomBarH + (cartCount > 0 ? hp('9%') : hp('2%')) }]}
           showsVerticalScrollIndicator={false}
         >
           {/* Product image */}
@@ -163,7 +164,10 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
         </ScrollView>
 
         {/* Bottom bar */}
-        <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}>
+        <View
+          style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}
+          onLayout={e => setBottomBarH(e.nativeEvent.layout.height)}
+        >
           <View>
             <Text style={styles.bottomSize}>{quantity.measurement_type || 'Standard'}</Text>
             <View style={styles.bottomPriceRow}>
@@ -215,6 +219,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
             total={cartTotal} 
             onPress={() => openCartFromDetails(onClose, onCartPress)}
             hasBottomTab={false}
+            style={{ bottom: bottomBarH + hp('1.5%') }}
           />
         )}
       </View>

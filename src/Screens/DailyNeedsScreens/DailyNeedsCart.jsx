@@ -2073,66 +2073,68 @@ const DailyNeedsCart = ({
           onRequestClose={() => setPickerProduct(null)}
         >
           <View style={styles.variantOverlay}>
-            <SafeAreaView style={styles.variantSheet}>
-              <View style={styles.variantHeader}>
-                <Text style={styles.variantTitle} numberOfLines={1}>
-                  {pickerProduct.name}
-                </Text>
-                <TouchableOpacity activeOpacity={0.7} onPress={() => setPickerProduct(null)}>
-                  <Text style={styles.variantClose}>✕</Text>
+            <View style={styles.variantSheet}>
+              <SafeAreaView style={styles.variantSheetInner}>
+                <View style={styles.variantHeader}>
+                  <Text style={styles.variantTitle} numberOfLines={1}>
+                    {pickerProduct.name}
+                  </Text>
+                  <TouchableOpacity activeOpacity={0.7} onPress={() => setPickerProduct(null)}>
+                    <Text style={styles.variantClose}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView style={styles.variantList}>
+                  {pickerProduct.quantities.map(q => {
+                    const selected = pickerVariant?.id === q.id;
+                    const sizeAvailable = isVariantAvailable(q);
+                    return (
+                      <TouchableOpacity
+                        key={q.id}
+                        style={[
+                          styles.variantOption,
+                          selected && styles.variantOptionSelected,
+                          !sizeAvailable && styles.variantOptionDisabled,
+                        ]}
+                        activeOpacity={sizeAvailable ? 0.8 : 1}
+                        disabled={!sizeAvailable}
+                        onPress={() => setPickerVariant(q)}
+                      >
+                        <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
+                          {selected && <Text style={styles.variantRadioTick}>✓</Text>}
+                        </View>
+                        <View style={styles.variantInfo}>
+                          <Text style={styles.variantMeasure}>
+                            {q.measurement_type}
+                            {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
+                          </Text>
+                          {Number(q.discount_percentage) > 0 && (
+                            <View style={styles.variantPriceRow}>
+                              <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
+                              <Text style={styles.variantOff}>{q.discount_percentage}% OFF</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.variantPrice}>₹{q.selling_price}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <TouchableOpacity
+                  style={[styles.variantAddBtn, !pickerVariant && styles.variantAddBtnOff]}
+                  activeOpacity={0.85}
+                  disabled={!pickerVariant}
+                  onPress={() => {
+                    addPickedVariant(pickerProduct, pickerVariant);
+                    setPickerProduct(null);
+                    setPickerVariant(null);
+                  }}
+                >
+                  <Text style={styles.variantAddText}>Add to Cart</Text>
                 </TouchableOpacity>
-              </View>
-
-              <ScrollView style={styles.variantList}>
-                {pickerProduct.quantities.map(q => {
-                  const selected = pickerVariant?.id === q.id;
-                  const sizeAvailable = isVariantAvailable(q);
-                  return (
-                    <TouchableOpacity
-                      key={q.id}
-                      style={[
-                        styles.variantOption,
-                        selected && styles.variantOptionSelected,
-                        !sizeAvailable && styles.variantOptionDisabled,
-                      ]}
-                      activeOpacity={sizeAvailable ? 0.8 : 1}
-                      disabled={!sizeAvailable}
-                      onPress={() => setPickerVariant(q)}
-                    >
-                      <View style={[styles.variantRadio, selected && styles.variantRadioOn]}>
-                        {selected && <Text style={styles.variantRadioTick}>✓</Text>}
-                      </View>
-                      <View style={styles.variantInfo}>
-                        <Text style={styles.variantMeasure}>
-                          {q.measurement_type}
-                          {!sizeAvailable ? ` · ${UNAVAILABLE_LABEL}` : ''}
-                        </Text>
-                        {Number(q.discount_percentage) > 0 && (
-                          <View style={styles.variantPriceRow}>
-                            <Text style={styles.variantMrp}>₹{q.actual_price}</Text>
-                            <Text style={styles.variantOff}>{q.discount_percentage}% OFF</Text>
-                          </View>
-                        )}
-                      </View>
-                      <Text style={styles.variantPrice}>₹{q.selling_price}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-
-              <TouchableOpacity
-                style={[styles.variantAddBtn, !pickerVariant && styles.variantAddBtnOff]}
-                activeOpacity={0.85}
-                disabled={!pickerVariant}
-                onPress={() => {
-                  addPickedVariant(pickerProduct, pickerVariant);
-                  setPickerProduct(null);
-                  setPickerVariant(null);
-                }}
-              >
-                <Text style={styles.variantAddText}>Add to Cart</Text>
-              </TouchableOpacity>
-            </SafeAreaView>
+              </SafeAreaView>
+            </View>
           </View>
         </Modal>
       )}
@@ -3197,6 +3199,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'flex-end',
   },
+  // Inside variantSheet because iOS ignores the padding of a SafeAreaView.
+  variantSheetInner: { flexShrink: 1 },
   variantSheet: {
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 18,
