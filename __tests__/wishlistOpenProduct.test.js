@@ -35,7 +35,10 @@ jest.mock('../src/api/wishlist', () => ({
   addWishlist: jest.fn(async () => 1),
   deleteWishlist: jest.fn(async () => ({})),
 }));
-jest.mock('../src/api/slots', () => ({ getDeliverySlots: jest.fn(async () => []) }));
+jest.mock('../src/api/slots', () => ({
+  getDeliverySlots: jest.fn(async () => []),
+  getSubscriptionTerms: jest.fn(async () => ['1. Subscription charges must be paid in advance.']),
+}));
 jest.mock('../src/api/catalog', () => ({
   getShopListFull: jest.fn(),
   getShopList: jest.fn(),
@@ -183,6 +186,9 @@ test('a water tin opens the tins screen with that tin selected', async () => {
   const s = await open(saved('premium tin', '78'), { table_name: TABLE, shop_id: '78' });
   expect(s.texts()).toContain('premium tin details');
   expect(s.texts()).toContain('Delivery Slot');
+  expect(s.texts()).toContain('Subscriptions');
+  expect(s.texts()).toContain('Terms and Conditions');
+  expect(s.texts()).toContain('Subscription charges must be paid in advance.');
 });
 
 test('a deleted product and a network failure each say so', async () => {
