@@ -36,6 +36,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Zel V Nest uses your location only while you use the app, to set your delivery address and show nearby stores.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Zel V Nest uses your location to set your delivery address and show nearby stores.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
