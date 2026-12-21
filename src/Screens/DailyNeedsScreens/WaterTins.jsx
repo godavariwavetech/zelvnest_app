@@ -26,6 +26,7 @@ import DeliveryFrequency from './DeliveryFrequency';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { isItemUnavailable, isVariantAvailable, UNAVAILABLE_LABEL } from '../../utils/availability';
 import { useAvailabilityRefresh } from '../../hooks/useAvailabilityRefresh';
+import { useSelectedAddress } from '../../context/SelectedAddressContext';
 
 const backIcon = require('../../assets/icons/back.png');
 const tinImg = require('../../assets/waterStore3.png');
@@ -135,6 +136,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
   const [items, setItems] = useState([]);
   const [selectedTinIndex, setSelectedTinIndex] = useState(null);
   const [selectedQtyIndex, setSelectedQtyIndex] = useState(null);
+  // The delivery address the customer chose (Home header / Profile → Address).
+  const { selectedAddress } = useSelectedAddress();
   const [tinSelected, setTinSelected] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deliveryTypeModal, setDeliveryTypeModal] = useState(false);
@@ -566,6 +569,14 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
                 onPress={() => {
                   if (!ensureWaterType()) return;
                   if (selectedDeliveryType === 'subscribe') {
+                    // A subscription needs a real slot: never book one nobody picked.
+                    if (!selectedSlot) {
+                      Alert.alert(
+                        'No delivery slot available',
+                        'There are no delivery slots for this store right now. Please try again later.',
+                      );
+                      return;
+                    }
                     // Navigate to delivery frequency screen
                     setDeliveryTypeModal(false);
                     setDeliveryFrequencyModal(true);
@@ -650,8 +661,9 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
             // "<tin_type> Tin", so this shows as "Normal Tin"/"Premium Tin".
             tinType: selectedTinType,
             waterType: selectedWaterType,
-            deliverySlot: selectedSlot || '10 AM - 11 AM',
-            deliveryAddress: store?.address || 'D.No 12-34, Locality',
+            deliverySlot: selectedSlot,
+            // The customer's own address, not the water plant's.
+            deliveryAddress: selectedAddress?.full_address || null,
             price,
             measurement: selectedQuantity?.measurement_type || 'Normal',
             // Backend create needs the item's DB row id (the chosen variant row) +
