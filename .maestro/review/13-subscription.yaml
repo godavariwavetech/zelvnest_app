@@ -28,6 +28,14 @@ appId: com.zelvnest
 - takeScreenshot: 62-delivery-type
 - tapOn: "(?s).*Subscribe & Save.*"
 - tapOn: {text: "Continue", index: -1}
+- extendedWaitUntil: {visible: "(?s).*Select Delivery Frequency.*|.*No delivery slot available.*", timeout: 20000}
+- runFlow:
+    when: {visible: "No delivery slot available"}
+    commands:
+      - takeScreenshot: 67-no-slot
+      - tapOn: "OK"
+      - assertVisible: "Choose Delivery Type"
+      - stopApp
 - extendedWaitUntil: {visible: "Select Delivery Frequency", timeout: 20000}
 - waitForAnimationToEnd: {timeout: 8000}
 - takeScreenshot: 63-frequency
