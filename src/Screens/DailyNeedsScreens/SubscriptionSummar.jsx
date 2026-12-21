@@ -54,6 +54,9 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
   const insets = useSafeAreaInsets();
   const [activatedModal, setActivatedModal] = useState(false);
   const [placing, setPlacing] = useState(false);
+  // What was confirmed. The screen behind resets its selection once the
+  // subscription exists, which would otherwise change the price shown next.
+  const [activated, setActivated] = useState(null);
 
   // Extract data from passed props
   const storeName = data?.storeName || 'Water Plant';
@@ -64,8 +67,9 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
   // flow before this point when the field is missing.
   const waterType = data?.waterType || null;
   const deliveryFrequency = data?.deliveryFrequency || 'Daily';
-  const deliverySlot = data?.deliverySlot || 'Morning';
-  const deliveryAddress = data?.deliveryAddress || 'D.No 12-34, Locality - 533101';
+  // No made-up fallbacks: these are saved with the subscription.
+  const deliverySlot = data?.deliverySlot || null;
+  const deliveryAddress = data?.deliveryAddress || null;
   const price = data?.price || 60;
   const measurement = data?.measurement || 'Normal';
 
@@ -92,6 +96,14 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
   // (from the saved session) plus the item/timeline ids threaded in via `data`.
   const handleConfirm = async () => {
     if (placing) return;
+    if (!deliveryAddress) {
+      Alert.alert('Add a delivery address', 'Choose your delivery address in Profile → Address, then try again.');
+      return;
+    }
+    if (!deliverySlot) {
+      Alert.alert('No delivery slot available', 'There are no delivery slots for this store right now. Please try again later.');
+      return;
+    }
     setPlacing(true);
     let created = null;
     let reason = '';
@@ -130,6 +142,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
 
     if (created) {
       // Persisted — show activation with the real backend dates when available.
+      setActivated({ ...subscriptionDetails });
       if (onConfirm) onConfirm({ ...subscriptionDetails });
       setActivatedModal(true);
     } else {
@@ -236,7 +249,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
                 <View style={styles.iconContainer}>
                   <Image source={slotIcon} style={styles.sectionIcon} resizeMode="contain" />
                 </View>
-                <Text style={styles.sectionValue}>{deliverySlot}</Text>
+                <Text style={styles.sectionValue}>{deliverySlot || 'No slot available'}</Text>
               </View>
             </View>
 
@@ -250,7 +263,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
                 <View style={styles.iconContainer}>
                   <Image source={locationIcon} style={styles.sectionIcon} resizeMode="contain" />
                 </View>
-                <Text style={styles.sectionValue}>{deliveryAddress}</Text>
+                <Text style={styles.sectionValue}>{deliveryAddress || 'No address selected'}</Text>
               </View>
             </View>
           </View>
@@ -279,7 +292,7 @@ const SubscriptionSummary = ({ visible, onClose, data, onConfirm, customer }) =>
       {/* Subscription Activated Modal */}
       <SubscriptionActivated
         visible={activatedModal}
-        subscription={subscriptionDetails}
+        subscription={activated || subscriptionDetails}
         onClose={() => {
           setActivatedModal(false);
           onClose();
