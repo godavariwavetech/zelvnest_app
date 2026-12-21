@@ -37,7 +37,16 @@ const reply = (httpStatus, body) => async () => ({
 });
 
 // Presses Confirm with fetch answering as given; returns the onConfirm spy.
-const confirmWith = async fetchImpl => {
+const DATA = {
+  itemId: 6,
+  timelineId: 1,
+  tinType: 'Normal',
+  waterType: 'Normal Water',
+  deliverySlot: '7 AM - 9 AM',
+  deliveryAddress: '2-130, Main Road, Rajahmundry',
+};
+
+const confirmWith = async (fetchImpl, data = DATA) => {
   global.fetch = jest.fn(fetchImpl);
   const onConfirm = jest.fn();
   let tree;
@@ -48,7 +57,7 @@ const confirmWith = async fetchImpl => {
         onClose={() => {}}
         onConfirm={onConfirm}
         customer={{ customer_id: 1 }}
-        data={{ itemId: 6, timelineId: 1, tinType: 'Normal', waterType: 'Normal Water' }}
+        data={data}
       />,
     );
   });
@@ -73,6 +82,20 @@ test('success: no alert, flow continues', async () => {
   const onConfirm = await confirmWith(reply(200, { status: 200, data: { id: 5 } }));
   expect(onConfirm).toHaveBeenCalledTimes(1);
   expect(Alert.alert).not.toHaveBeenCalled();
+  // Saved with what the customer chose, not the store's address or a default slot.
+  const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+  expect(body.delivery_address).toBe(DATA.deliveryAddress);
+  expect(body.delivery_slot).toBe(DATA.deliverySlot);
+});
+
+test.each([
+  ['no delivery address', { ...DATA, deliveryAddress: null }, 'Add a delivery address'],
+  ['no delivery slot', { ...DATA, deliverySlot: null }, 'No delivery slot available'],
+])('%s: nothing is sent', async (_name, data, title) => {
+  const onConfirm = await confirmWith(reply(200, { status: 200, data: { id: 5 } }), data);
+  expect(global.fetch).not.toHaveBeenCalled();
+  expect(onConfirm).not.toHaveBeenCalled();
+  expect(Alert.alert.mock.calls[0][0]).toBe(title);
 });
 
 test.each([
