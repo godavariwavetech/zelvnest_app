@@ -31,6 +31,7 @@ import DeliveryInstructionsCard from '../../components/DeliveryInstructionsCard'
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import Address from '../ProfileScreens/Address';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
+import { hasWaterCartConflict } from '../../utils/cartKind';
 import {
   isItemUnavailable,
   isVariantAvailable,
@@ -1128,6 +1129,14 @@ const DailyNeedsCart = ({
   // in OrdersScreen (getorderlist) because it's a real order_lst_t row.
   const handlePlaceOrder = async () => {
     if (!hasItems || placing || placingRef.current) return;
+
+    if (hasWaterCartConflict(entries)) {
+      Alert.alert(
+        'Order Water separately',
+        'Water cannot be combined with Food & Treats or Daily Needs items. Please place Water as a separate order.',
+      );
+      return;
+    }
 
     if (!customerId) {
       Alert.alert('Please log in', 'We could not find your account to place this order.');

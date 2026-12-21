@@ -2,9 +2,8 @@ import { Alert } from 'react-native';
 import { showCartConflict } from '../components/CartConflictModal';
 import { cartKindInCart, cartKindLabel, cartKindOf, conflictsWithCart } from './cartKind';
 
-// Water plant, Food & Treats and regular Daily Needs are exclusive carts: adding
-// an item of a different kind than the ones already in the cart prompts to
-// clear first, so the customer orders them separately.
+// Water plant items are exclusive from Food & Treats and regular Daily Needs.
+// Food & Treats and Daily Needs can be ordered together.
 //
 // `onResult` is optional and reports whether the item actually reached the
 // cart. The clear-cart prompt answers asynchronously, so a return value can't

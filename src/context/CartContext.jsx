@@ -132,8 +132,9 @@ export const CartProvider = ({ customer, children }) => {
           );
           return false;
         }
-        // Water Instant and normal Daily Needs products must never share the cart.
-        // Enforced here because this is the one writer every screen goes through:
+        // Water Instant must stay separate from Food & Treats and Daily Needs.
+        // Food & Treats and regular Daily Needs may share the cart. Enforced here
+        // because this is the one writer every screen goes through:
         // DailyNeedsCart's "Add More" rail reaches it unwrapped from HomeScreen and
         // FoodShopItems, bypassing GroceryHomeScreen's guardedAdd prompt entirely.
         // Shop id is deliberately NOT considered - normal products from any number of
@@ -141,10 +142,9 @@ export const CartProvider = ({ customer, children }) => {
         // Returns false and changes nothing; clearing is the caller's decision, so the
         // existing clear-cart confirmation keeps control of the user experience.
         const current = Object.values(groceryCartRef.current || {});
-        // Food & Treats is exclusive in the same way (see utils/cartKind).
         if (current.length && conflictsWithCart(current, item)) {
           console.log(
-            '[CART] blocked mixing water / food / daily needs in one cart:',
+            '[CART] blocked mixing Water with Food & Treats / Daily Needs:',
             item?.item_name || item?.name,
           );
           return false;

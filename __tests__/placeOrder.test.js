@@ -71,18 +71,27 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 const textOf = n => [].concat(n.props.children).flat(Infinity).filter(c => typeof c !== 'object' && typeof c !== 'boolean').join('');
-const openCart = async () => {
+const openCart = async entriesOverride => {
   const ref = {};
   const Host = () => {
     const cart = useGroceryCart();
     ref.cart = cart;
-    return <DailyNeedsCart visible onClose={() => {}} entries={cart.entries} customer={{ customer_id: 1 }} />;
+    return (
+      <DailyNeedsCart
+        visible
+        onClose={() => {}}
+        entries={entriesOverride || cart.entries}
+        customer={{ customer_id: 1 }}
+      />
+    );
   };
   let tree;
   await act(async () => {
     tree = renderer.create(<CartProvider customer={{ customer_id: 1 }}><Host /></CartProvider>);
   });
-  await act(async () => { ref.cart.add(RICE); });
+  if (!entriesOverride) {
+    await act(async () => { ref.cart.add(RICE); });
+  }
   ref.button = label => {
     let node = tree.root.findAllByType(Text).filter(n => textOf(n) === label).pop();
     while (node && !node.props.onPress) node = node.parent;
@@ -105,6 +114,39 @@ test('COD order: charges add up, the cart is emptied and the confirmation opens'
   expect(orders[0].sub_order_array).toMatchObject([{ item_id: 5, sub_item_count: 1, shop_id: 79 }]);
   expect(c.cart.entries).toHaveLength(0);
   expect(c.confirmed()).toBe(true);
+});
+
+test('Food & Treats can be checked out with Daily Needs', async () => {
+  const c = await openCart();
+  const foodItem = {
+    ...RICE,
+    id: 11,
+    item_id: 11,
+    item_name: 'Biryani',
+    name: 'Biryani',
+    category: 'Food',
+    category_id: 1,
+  };
+
+  await act(async () => { c.cart.add(foodItem); });
+  expect(c.cart.entries).toHaveLength(2);
+  await c.tap('Place Order');
+
+  expect(orders).toHaveLength(1);
+  expect(c.confirmed()).toBe(true);
+});
+
+test('Water cannot be checked out together with Food & Treats', async () => {
+  const mixedEntries = [
+    { item: { ...RICE, category: 'Food', category_id: 1 }, qty: 1, cartKey: 'food-item' },
+    { item: { ...RICE, category: 'Water', sub_category_name: 'waterplant' }, qty: 1, cartKey: 'water-item' },
+  ];
+  const c = await openCart(mixedEntries);
+
+  await c.tap('Place Order');
+
+  expect(orders).toHaveLength(0);
+  expect(lastAlert()[0]).toBe('Order Water separately');
 });
 
 test('taps in the same instant send one order', async () => {

@@ -293,6 +293,21 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
   const selectedWaterType = selectedQuantity?.water_type || null;
   const price = selectedQuantity ? parseInt(selectedQuantity.selling_price) : 0;
   const mrp = selectedQuantity ? parseInt(selectedQuantity.actual_price) : price;
+  const termRows = terms.flatMap((term, termIndex) =>
+    term
+      .split(/\r?\n/)
+      .map((line, lineIndex) => {
+        const cleanedLine = line.trim();
+        if (!cleanedLine) return null;
+        const numberedLine = cleanedLine.match(/^(\d+)[.)]\s*(.+)$/);
+        return {
+          key: `${termIndex}-${lineIndex}`,
+          number: numberedLine?.[1] || null,
+          text: numberedLine?.[2] || cleanedLine,
+        };
+      })
+      .filter(Boolean),
+  );
 
   const handleSelectTinIndex = index => {
     setSelectedTinIndex(prev => {
@@ -466,19 +481,26 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
               <Text style={styles.slotEmpty}>No delivery slots available right now.</Text>
             )}
           </View>
-
-          {terms.length ? (
-            terms.map((text, idx) => (
-              <Text
-                key={`term-${idx}`}
-                style={[styles.note, idx > 0 && styles.noteSecondary]}
-              >
-                {text}
+          <Text style={styles.sectionTitle}>Subscriptions</Text>
+          <View style={styles.subscriptionInfoCard}>
+            <Text style={styles.termsHeading}>Terms and Conditions</Text>
+            {termRows.length ? (
+              termRows.map(row => (
+                <View key={row.key} style={styles.termRow}>
+                  {row.number ? (
+                    <Text style={styles.termNumber}>{row.number}.</Text>
+                  ) : (
+                    <View style={styles.termBullet} />
+                  )}
+                  <Text style={styles.termText}>{row.text}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.termsEmpty}>
+                Subscription information is not available right now.
               </Text>
-            ))
-          ) : (
-            <Text style={styles.note}>No data</Text>
-          )}
+            )}
+          </View>
         </ScrollView>
 
         {/* Bottom bar */}
@@ -1096,21 +1118,52 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  // ---- Note ----
-  note: {
-    fontSize: 13,
-    color: '#8A8A8A',
-    textAlign: 'center',
-    marginTop: hp('2%'),
+  subscriptionInfoCard: {
+    marginHorizontal: wp('4%'),
     marginBottom: hp('2%'),
-    paddingHorizontal: wp('8%'),
-    lineHeight: 18,
+    paddingHorizontal: wp('4%'),
+    paddingVertical: hp('2%'),
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#DCECF1',
+    backgroundColor: '#F7FBFC',
   },
-  // Second note sits directly beneath the first, so it drops the duplicated top
-  // margin — the first note's marginBottom is the gap between them — and the
-  // pair reads as one centred block. Everything else is inherited from `note`.
-  noteSecondary: {
-    marginTop: 0,
+  termsHeading: {
+    marginBottom: hp('1.5%'),
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#1A1A1A',
+  },
+  termRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: hp('1.2%'),
+  },
+  termNumber: {
+    width: 26,
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: '700',
+    color: TEAL,
+  },
+  termBullet: {
+    width: 6,
+    height: 6,
+    marginTop: 7,
+    marginRight: 10,
+    borderRadius: 3,
+    backgroundColor: TEAL,
+  },
+  termText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 20,
+    color: '#53636A',
+  },
+  termsEmpty: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#7A8A90',
   },
 
   // ---- Loader ----
