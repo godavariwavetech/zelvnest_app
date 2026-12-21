@@ -1,6 +1,38 @@
 // Delivery-slot API for the Zel V Nest customer app (backend: public_app).
 import { BASE_URL, ENDPOINTS } from './config';
 
+// GET /getsubscriptionterms
+//   -> { status, data: [ ... ] } — the notes/terms shown under the delivery slots.
+// The row shape isn't fixed, so each entry may be a string or an object; we pull
+// out the first text-like field and return a plain array of strings.
+export async function getSubscriptionTerms() {
+  const res = await fetch(`${BASE_URL}${ENDPOINTS.getSubscriptionTerms}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+  });
+  console.log('[SLOTS] getSubscriptionTerms -> http status', res.status);
+  const text = await res.text();
+  console.log('[SLOTS] getSubscriptionTerms -> raw body', text);
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch (e) {
+    console.log('[SLOTS] getSubscriptionTerms -> not JSON:', e.message);
+  }
+  console.log('[SLOTS] getSubscriptionTerms -> api status', json?.status, 'data', json?.data);
+
+  const raw = json?.data ?? json?.terms ?? json;
+  const rows = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const textOf = row => {
+    if (typeof row === 'string') return row;
+    if (!row || typeof row !== 'object') return '';
+    const key = ['terms', 'term', 'description', 'note', 'notes', 'content', 'text', 'message', 'title']
+      .find(k => typeof row[k] === 'string' && row[k].trim());
+    return key ? row[key] : '';
+  };
+  return rows.map(textOf).map(t => t.trim()).filter(Boolean);
+}
+
 // POST /getslot_booking
 //   body: { location_id }
 //   Source (public_mainModel.getslot_bookingMdl):

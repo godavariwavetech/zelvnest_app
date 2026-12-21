@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { cartKeyOf } from '../utils/groceryCart';
+import { conflictsWithCart } from '../utils/cartKind';
 import { isVariantAvailable, isItemAvailable } from '../utils/availability';
 
 const CartContext = createContext(null);
@@ -140,9 +141,10 @@ export const CartProvider = ({ customer, children }) => {
         // Returns false and changes nothing; clearing is the caller's decision, so the
         // existing clear-cart confirmation keeps control of the user experience.
         const current = Object.values(groceryCartRef.current || {});
-        if (current.length && current.some(e => isWaterInstant(e.item) !== isWaterInstant(item))) {
+        // Food & Treats is exclusive in the same way (see utils/cartKind).
+        if (current.length && conflictsWithCart(current, item)) {
           console.log(
-            '[CART] blocked mixing water instant with normal products:',
+            '[CART] blocked mixing water / food / daily needs in one cart:',
             item?.item_name || item?.name,
           );
           return false;

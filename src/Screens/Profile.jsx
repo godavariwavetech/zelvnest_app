@@ -16,6 +16,7 @@ import {
 } from 'react-native-responsive-screen';
 import { useLanguage } from '../context/LanguageContext';
 import { getProfile } from '../api/profile';
+import { getUnreadNotificationCount } from '../api/notifications';
 
 // Teal theme (matches the Daily Needs palette used across the app).
 const TEAL = '#0E7C9D';
@@ -140,6 +141,22 @@ const Profile = ({
     };
   }, [customerId]);
 
+  // Red dot on the bell while the customer has unread notifications. This screen
+  // remounts when coming back from the Notifications screen, so it re-checks then.
+  const [unread, setUnread] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    if (!customerId) return undefined;
+    getUnreadNotificationCount(customerId)
+      .then(count => {
+        if (!cancelled) setUnread(count);
+      })
+      .catch(e => console.log('[PROFILE] unread count error:', e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [customerId]);
+
   // Push a name we learned here back up, so the Profile menu and anything else
   // reading the session agree without needing a restart. Reported once per
   // value: the parent's handler is usually an inline arrow, so without the ref
@@ -191,6 +208,15 @@ const Profile = ({
           <Text style={styles.headerTitle} numberOfLines={1}>
             My Profile
           </Text>
+          <TouchableOpacity
+            style={styles.bellBtn}
+            activeOpacity={0.7}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            onPress={() => onSelect?.('notifications')}
+          >
+            <Text style={styles.bellIcon}>🔔</Text>
+            {unread > 0 && <View style={styles.bellDot} />}
+          </TouchableOpacity>
         </View>
 
         <LinearGradient
@@ -281,6 +307,24 @@ const styles = StyleSheet.create({
     color: TEAL,
   },
 
+  bellBtn: {
+    marginLeft: 'auto',
+    padding: wp('1%'),
+  },
+  bellIcon: {
+    fontSize: wp('6.5%'),
+  },
+  bellDot: {
+    position: 'absolute',
+    top: wp('0.5%'),
+    right: wp('0.8%'),
+    width: wp('3%'),
+    height: wp('3%'),
+    borderRadius: wp('1.5%'),
+    backgroundColor: '#E53935',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
   backArrow: {
     height: wp('5%'),
     width: wp('8%'),

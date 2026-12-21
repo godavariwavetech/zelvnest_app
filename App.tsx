@@ -19,6 +19,7 @@ import HomeScreen from './src/Screens/HomeScreen';
 import OrdersScreen from './src/Screens/OrdersScreen';
 import ProfileScreen from './src/Screens/Profile';
 import PROFILE_SCREENS from './src/Screens/ProfileScreens';
+import { CartConflictHost } from './src/components/CartConflictModal';
 import BottomTabBar, { TabKey } from './src/components/BottomTabBar';
 import { WishlistProvider } from './src/context/WishlistContext';
 import { CartProvider } from './src/context/CartContext';
@@ -289,6 +290,7 @@ function App() {
            <SelectedAddressProvider selectedAddress={address} onSelect={setAddress}>
            <OrderNavProvider value={{ openOrder }}>
             <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+            <CartConflictHost />
             <View style={styles.container}>
               {tab === 'home' && (
                 <HomeScreen
