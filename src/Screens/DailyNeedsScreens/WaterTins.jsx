@@ -21,7 +21,7 @@ import {
 } from 'react-native-responsive-screen';
 
 import { getItemsList } from '../../api/catalog';
-import { getDeliverySlots } from '../../api/slots';
+import { getDeliverySlots, getSubscriptionTerms } from '../../api/slots';
 import DeliveryFrequency from './DeliveryFrequency';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { isItemUnavailable, isVariantAvailable, UNAVAILABLE_LABEL } from '../../utils/availability';
@@ -143,6 +143,8 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
   // Delivery slots loaded from the backend (slot_timings_t), + the chosen one.
   const [slots, setSlots] = useState([]);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  // Notes/terms under the slots, loaded from GET /getsubscriptionterms.
+  const [terms, setTerms] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   // Silent reload every minute (and on returning to the app) so availability
@@ -188,6 +190,25 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
       cancelled = true;
     };
   }, [visible, store, refreshKey, finishRefresh]);
+
+  // Load the dynamic notes/terms whenever the screen opens.
+  useEffect(() => {
+    if (!visible) return undefined;
+    let cancelled = false;
+    getSubscriptionTerms()
+      .then(list => {
+        if (cancelled) return;
+        if (!list.length) console.log('[WaterTins] getSubscriptionTerms: no data');
+        setTerms(list);
+      })
+      .catch(e => {
+        console.log('[WaterTins] getSubscriptionTerms error:', e.message);
+        if (!cancelled) setTerms([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, refreshKey]);
 
   // Load water item from API when screen opens
   useEffect(() => {
@@ -445,12 +466,18 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
             )}
           </View>
 
-          <Text style={styles.note}>
-            Please book your water can at least 2 hours in advance to ensure timely delivery.
-          </Text>
-          <Text style={[styles.note, styles.noteSecondary]}>
-           Note: Delivery charges will be applied based on the floor level.
-          </Text>
+          {terms.length ? (
+            terms.map((text, idx) => (
+              <Text
+                key={`term-${idx}`}
+                style={[styles.note, idx > 0 && styles.noteSecondary]}
+              >
+                {text}
+              </Text>
+            ))
+          ) : (
+            <Text style={styles.note}>No data</Text>
+          )}
         </ScrollView>
 
         {/* Bottom bar */}

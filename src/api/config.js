@@ -86,6 +86,7 @@ export const ENDPOINTS = {
   updateCustomerProfile: '/update_customer_profile', // POST body: { customer_id, customer_name, customer_mobile_number, customer_email, customer_dob, gender, anniversary, iamgeeevnt, pervious_image, image }
   deleteAccount: '/deleteaccount', // POST  body: { user_id }
   getSlotBooking: '/getslot_booking', // POST body: { location_id } -> upcoming delivery slots (slot_timings_t) for today
+  getSubscriptionTerms: '/getsubscriptionterms', // GET -> subscription notes / terms shown on the water screen
   getSubscriptionTimeline: '/get_subscription_timeline', // POST body: {} -> active delivery frequencies (subscription_timeline)
   getSubscriptionOrders: '/getsubscripitioin_orders', // POST body: { customer_id } -> that customer's subscriptions (subscription_order_list_t)
   subscriptionOrderPlaced: '/subscription_order_placed', // POST body: { customer_id, item_id, timeline_id, tin_type, water_type, delivery_slot, delivery_address, item_price, ... } -> creates a subscription
@@ -93,6 +94,9 @@ export const ENDPOINTS = {
   changeSubscription: '/change_subscription', // POST body: { customer_id, id, tin_type('Normal'|'Premium'), water_type, timeline_id, delivery_slot('10 AM - 11 AM'|'1 PM - 3 PM'), item_price } -> changes the subscription (once/month)
   getSubscriptionHistory: '/getsubscription_history', // POST body: { customer_id, id } -> that subscription's past deliveries (recieved_subscription_order_times_t)
   getSubscriptionSlots: '/get_subscription_slots', // POST body: { location_id } -> { slots[], tin_types[], water_types[], max_pause_days, pause_min_days_before, change_allowed_once_per, book_in_advance_hours }
+  getCustomerNotifications: '/getcustomernotifications', // POST body: { customer_id, limit, offset } -> this customer's notification history
+  getUnreadNotificationCount: '/getunreadnotificationcount', // POST body: { customer_id } -> { status, data: { unread_count } }
+  markCustomerNotificationsRead: '/markcustomernotificationsread', // POST body: { customer_id, id? } -> marks one (id) or all as read
   notificationsList: '/notificationslist', // POST body: { location_id } -> [ { id, notification_title, notification_description } ] from notifications_t
   postPlayerId: '/postplayer_id', // POST body: { user_id, player_id } -> upserts the customer's FCM device token in player_ids_list_t (user_type 0 is set server-side)
   getOrderList: '/getorderlist', // POST body: { customer_id, order_id } (order_id 0 = all) -> that customer's orders (order_lst_t + shop info)

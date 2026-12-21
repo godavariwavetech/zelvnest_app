@@ -25,6 +25,8 @@ import FoodItemDetails from './FoodItemDetails';
 import DailyNeedsCart from '../DailyNeedsScreens/DailyNeedsCart';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { useGroceryCart } from '../../context/CartContext';
+import { createGuardedAdd } from '../../utils/guardedCartAdd';
+import { CartConflictHost } from '../../components/CartConflictModal';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
 import CartBar from '../../components/CartBar';
 import VegIndicator from '../../components/VegIndicator';
@@ -434,8 +436,10 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
       mrp: Number(quantity.actual_price) || Number(quantity.selling_price) || 0,
     };
 
-    // Add to shared cart with the selected quantity
-    addToCart(cartItem, quantity);
+    // Add to the shared cart with the selected quantity. Food & Treats can't be
+    // ordered together with water or Daily Needs items: if the cart holds
+    // another kind, this prompts to clear it first.
+    createGuardedAdd({ cart: cartEntries, onAdd: addToCart, onClear: clearCart })(cartItem, quantity);
 
     // Clear modals
     setSelectedItem(null);
@@ -465,6 +469,8 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
   // restaurant page and by an item opened straight from the Wishlist.
   const itemModals = (
     <>
+      {/* "Order separately" prompt; mounted here so it shows above this Modal. */}
+      <CartConflictHost />
       {/* Quantity Selection Modal */}
       {selectedItem && selectedItem.quantities && selectedItem.quantities.length > 1 && (
         <Modal

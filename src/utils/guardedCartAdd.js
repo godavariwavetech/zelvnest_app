@@ -1,7 +1,10 @@
 import { Alert } from 'react-native';
+import { showCartConflict } from '../components/CartConflictModal';
+import { cartKindInCart, cartKindLabel, cartKindOf, conflictsWithCart } from './cartKind';
 
-// Water is an exclusive cart: adding a non-water item while water tins are in
-// the cart (or vice versa) prompts to clear first.
+// Water plant, Food & Treats and regular Daily Needs are exclusive carts: adding
+// an item of a different kind than the ones already in the cart prompts to
+// clear first, so the customer orders them separately.
 //
 // `onResult` is optional and reports whether the item actually reached the
 // cart. The clear-cart prompt answers asynchronously, so a return value can't
@@ -10,27 +13,31 @@ import { Alert } from 'react-native';
 // when the customer cancels the prompt: cancelling is a deliberate choice, not
 // a failure, and must leave the existing cart untouched and nothing navigated.
 export const createGuardedAdd = ({ cart = {}, onAdd, onClear }) => (item, variant, onResult) => {
-  const incomingWater = (item.category || '') === 'Water';
   const entries = Object.values(cart);
-  const conflict = entries.some(
-    e => ((e.item.category || '') === 'Water') !== incomingWater,
-  );
-  if (conflict) {
-    Alert.alert(
-      'Clear cart?',
-      'Your cart has water items. Do you want to clear the cart and add this item?',
-      [
+  if (conflictsWithCart(entries, item)) {
+    const inCartKind = cartKindInCart(entries);
+    const inCart = cartKindLabel(inCartKind);
+    const incoming = cartKindLabel(cartKindOf(item));
+    const confirm = () => {
+      onClear && onClear();
+      const added = onAdd ? onAdd(item, variant) : false;
+      onResult && onResult(!!added);
+    };
+    const message = `Your cart has ${inCart} items. ${incoming} items can't be ordered together with them, so they need to be ordered separately.`;
+    const shown = showCartConflict({
+      message,
+      inCart: inCartKind,
+      inCartLabel: inCart,
+      incomingLabel: incoming,
+      onConfirm: confirm,
+    });
+    // No host mounted (should not happen): fall back to the system alert.
+    if (!shown) {
+      Alert.alert('Order separately', `${message} Clear the cart and add this item?`, [
         { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'OK',
-          onPress: () => {
-            onClear && onClear();
-            const added = onAdd ? onAdd(item, variant) : false;
-            onResult && onResult(!!added);
-          },
-        },
-      ],
-    );
+        { text: 'Clear & add', onPress: confirm },
+      ]);
+    }
     return undefined;
   }
   const added = onAdd ? onAdd(item, variant) : false;
