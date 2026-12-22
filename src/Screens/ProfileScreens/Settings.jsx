@@ -217,7 +217,7 @@ const Settings = ({ onBack }) => {
         {/* About */}
         <Text style={styles.groupTitle}>{t('settings.about')}</Text>
         <View style={styles.card}>
-          <LinkRow label={t('settings.rate')} divider onPress={rateApp} />
+          {/* <LinkRow label={t('settings.rate')} divider onPress={rateApp} /> */}
           <LinkRow label={t('settings.share')} onPress={shareApp} />
         </View>
 
