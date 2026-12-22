@@ -10,7 +10,6 @@ import {
   TextInput,
   Modal,
   StatusBar,
-  SafeAreaView,
   ActivityIndicator,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
@@ -258,6 +257,9 @@ const GroceryItems = ({
   onNavigateToWishlist,
 }) => {
   const insets = useSafeAreaInsets();
+  // Keeps the variant sheet's Add to Cart button clear of the system navigation bar
+  // (gesture bar / 3-button nav). RN's own SafeAreaView does nothing on Android.
+  const variantSheetPad = { paddingBottom: Math.max(insets.bottom, 12) + 16 };
   const [cartOpen, setCartOpen] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
   // Variant (size) picker opened by ADD on a multi-quantity product, so ADD adds
@@ -710,6 +712,8 @@ const GroceryItems = ({
         <Modal
           visible={sortOpen}
           transparent
+          statusBarTranslucent
+          navigationBarTranslucent
           animationType="slide"
           onRequestClose={() => setSortOpen(false)}
         >
@@ -719,7 +723,7 @@ const GroceryItems = ({
             onPress={() => setSortOpen(false)}
           >
             <TouchableOpacity activeOpacity={1} onPress={() => {}}>
-              <SafeAreaView style={styles.variantSheet}>
+              <View style={[styles.variantSheet, variantSheetPad]}>
                 <View style={styles.variantHeader}>
                   <Text style={styles.variantTitle}>Sort by</Text>
                   <TouchableOpacity activeOpacity={0.7} onPress={() => setSortOpen(false)}>
@@ -745,7 +749,7 @@ const GroceryItems = ({
                     </TouchableOpacity>
                   );
                 })}
-              </SafeAreaView>
+              </View>
             </TouchableOpacity>
           </TouchableOpacity>
         </Modal>
@@ -755,11 +759,13 @@ const GroceryItems = ({
           <Modal
             visible
             transparent
+            statusBarTranslucent
+            navigationBarTranslucent
             animationType="slide"
             onRequestClose={() => setPickerProduct(null)}
           >
             <View style={styles.variantOverlay}>
-              <SafeAreaView style={styles.variantSheet}>
+              <View style={[styles.variantSheet, variantSheetPad]}>
                 <View style={styles.variantHeader}>
                   <Text style={styles.variantTitle} numberOfLines={1}>
                     {pickerProduct.name}
@@ -816,7 +822,7 @@ const GroceryItems = ({
                 >
                   <Text style={styles.variantAddText}>Add to Cart</Text>
                 </TouchableOpacity>
-              </SafeAreaView>
+              </View>
             </View>
           </Modal>
         )}
