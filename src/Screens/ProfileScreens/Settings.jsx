@@ -142,6 +142,26 @@ const Settings = ({ onBack }) => {
     Linking.openURL(PLAY_STORE_APP_URL).catch(() => Linking.openURL(PLAY_STORE_URL).catch(() => {}));
   };
 
+  // Installed app version (android versionName), read via react-native-version-check.
+  // Falls back to react-native-device-info if version-check's native module isn't there.
+  // Both libraries are required lazily: until the app is rebuilt their native
+  // modules are missing and merely importing them throws.
+  let appVersion = '';
+  try {
+    const VersionCheck = require('react-native-version-check').default;
+    appVersion = VersionCheck.getCurrentVersion();
+  } catch (e) {
+    console.log('[Settings] VersionCheck.getCurrentVersion failed:', e?.message);
+  }
+  if (!appVersion) {
+    try {
+      const DeviceInfo = require('react-native-device-info').default;
+      appVersion = DeviceInfo.getVersion();
+    } catch (e) {
+      console.log('[Settings] DeviceInfo.getVersion failed:', e?.message);
+    }
+  }
+
   return (
     <View style={styles.root}>
       <LinearGradient
@@ -161,7 +181,7 @@ const Settings = ({ onBack }) => {
       </LinearGradient>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* Preferences */}
-        <Text style={styles.groupTitle}>{t('settings.preferences')}</Text>
+        {/* <Text style={styles.groupTitle}>{t('settings.preferences')}</Text>
         <View style={styles.card}>
           {PREFERENCES.map((p, i) => (
             <SettingRow
@@ -172,17 +192,17 @@ const Settings = ({ onBack }) => {
               divider={i < PREFERENCES.length - 1}
             />
           ))}
-        </View>
+        </View> */}
 
         {/* General */}
         <Text style={styles.groupTitle}>{t('settings.general')}</Text>
         <View style={styles.card}>
-          <LinkRow
+          {/* <LinkRow
             label={t('settings.language')}
             value={currentLang.native}
             divider
             onPress={() => setLangOpen(true)}
-          />
+          /> */}
           {canClearCache && (
             <LinkRow
               label={t('settings.clearCache')}
@@ -191,7 +211,7 @@ const Settings = ({ onBack }) => {
               onPress={confirmClearCache}
             />
           )}
-          <LinkRow label={t('settings.version')} value="1.0.0" />
+          <LinkRow label={t('settings.version')} value={appVersion || '-'} />
         </View>
 
         {/* About */}
@@ -201,7 +221,7 @@ const Settings = ({ onBack }) => {
           <LinkRow label={t('settings.share')} onPress={shareApp} />
         </View>
 
-        <Text style={styles.footer}>Zel V Nest v1.0.0</Text>
+        <Text style={styles.footer}>Zel V Nest{appVersion ? ` v${appVersion}` : ''}</Text>
       </ScrollView>
 
       {/* Clearing cache: blocks the screen (and the back button) until it finishes. */}
