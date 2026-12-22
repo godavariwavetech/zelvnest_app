@@ -529,10 +529,17 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
           visible={deliveryTypeModal}
           animationType="slide"
           transparent={true}
+          statusBarTranslucent
+          navigationBarTranslucent
           onRequestClose={() => setDeliveryTypeModal(false)}
         >
           <View style={styles.deliveryModalOverlay}>
-            <View style={styles.deliveryModalContent}>
+            <View
+              style={[
+                styles.deliveryModalContent,
+                { paddingBottom: insets.bottom + 20 },
+              ]}
+            >
               {/* Close Button */}
               <TouchableOpacity
                 style={styles.deliveryModalClose}
@@ -1243,7 +1250,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: wp('5%'),
     paddingTop: 24,
     paddingBottom: hp('3%'),
-    maxHeight: hp('70%'),
+    maxHeight: hp('92%'),
   },
   deliveryModalClose: {
     alignSelf: 'center',

@@ -413,6 +413,9 @@ const DailyNeedsCart = ({
   categoryId = 2,
 }) => {
   const insets = useSafeAreaInsets();
+  // Keeps the variant sheet's Add to Cart button clear of the system navigation bar
+  // (gesture bar / 3-button nav). RN's own SafeAreaView does nothing on Android.
+  const variantSheetPad = { paddingBottom: Math.max(insets.bottom, 12) + 16 };
   // Increment an existing cart line by its exact stored key (same shared grocery
   // cart the parent passes via `entries`). Using the key avoids re-deriving it
   // from the item, which could mismatch and create a duplicate line.
@@ -893,6 +896,18 @@ const DailyNeedsCart = ({
   const savings = grossMrp - subtotal;
   const hasItems = entries.length > 0;
 
+  // Empties the whole cart after a confirmation. Not every parent passes onClear,
+  // so the shared grocery cart is cleared directly as well (same as after an order).
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const confirmClearCart = () => setClearConfirmOpen(true);
+  const doClearCart = () => {
+    setClearConfirmOpen(false);
+    clearGroceryCart();
+    onClear && onClear();
+    // Cart is empty now - return to the home page.
+    handleClose();
+  };
+
   // Subtotal per shop, on the same price basis as the cart total above
   // (unitPriceOf honours the selected variant), so coupon eligibility is judged
   // against exactly what the customer sees for that shop.
@@ -1369,6 +1384,16 @@ const DailyNeedsCart = ({
           <Image source={backIcon} style={styles.backArrow} resizeMode="contain" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Cart</Text>
+        {hasItems && (
+          <TouchableOpacity
+            style={styles.clearCartBtn}
+            activeOpacity={0.7}
+            disabled={placing}
+            onPress={confirmClearCart}
+          >
+            <Text style={styles.clearCartText}>Clear cart</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView
@@ -2045,6 +2070,37 @@ const DailyNeedsCart = ({
         </TouchableOpacity>
         </View>
 
+      <Modal
+        visible={clearConfirmOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setClearConfirmOpen(false)}
+      >
+        <View style={styles.clearModalBackdrop}>
+          <View style={styles.clearModalCard}>
+            <Text style={styles.clearModalTitle}>Clear cart?</Text>
+            <Text style={styles.clearModalMsg}>
+              All items will be removed from your cart.
+            </Text>
+            <View style={styles.clearModalRow}>
+              <TouchableOpacity
+                style={[styles.clearModalBtn, styles.clearModalCancel]}
+                onPress={() => setClearConfirmOpen(false)}
+              >
+                <Text style={styles.clearModalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.clearModalBtn, styles.clearModalConfirm]}
+                onPress={doClearCart}
+              >
+                <Text style={styles.clearModalConfirmText}>Clear</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Full Address screen — pick an existing address or add a new one via its
           "Use this address" cards. Opened from the "Change" link above. */}
       <Modal
@@ -2078,6 +2134,8 @@ const DailyNeedsCart = ({
         <Modal
           visible
           transparent
+          statusBarTranslucent
+          navigationBarTranslucent
           animationType="slide"
           onRequestClose={() => setPickerProduct(null)}
         >
@@ -2249,7 +2307,43 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#1A1A1A',
     marginLeft: 16,
+    flex: 1,
   },
+  clearCartBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+  },
+  clearCartText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#D32F2F',
+  },
+  clearModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  clearModalCard: {
+    width: '100%',
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 20,
+  },
+  clearModalTitle: { fontSize: 18, fontWeight: '700', color: '#1A1A1A' },
+  clearModalMsg: { fontSize: 14, color: '#555', marginTop: 8 },
+  clearModalRow: { flexDirection: 'row', marginTop: 20, gap: 12 },
+  clearModalBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  clearModalCancel: { backgroundColor: '#F0F0F0' },
+  clearModalConfirm: { backgroundColor: '#D32F2F' },
+  clearModalCancelText: { fontSize: 15, fontWeight: '600', color: '#1A1A1A' },
+  clearModalConfirmText: { fontSize: 15, fontWeight: '600', color: '#fff' },
 
   // ---- Scroll ----
   scroll: {

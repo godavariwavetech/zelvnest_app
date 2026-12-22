@@ -12,7 +12,7 @@ import {
   TextInput,
   Linking,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   widthPercentageToDP as wp,
   heightPercentageToDP as hp,
@@ -253,6 +253,10 @@ const GroceryScreen = ({
   onOpenProfileScreen,
   onOpenCart,
 }) => {
+  // Keeps the variant sheet's Add to Cart button clear of the system navigation bar
+  // (gesture bar / 3-button nav).
+  const insets = useSafeAreaInsets();
+  const variantSheetPad = { paddingBottom: Math.max(insets.bottom, 12) + 16 };
   const [showProducts, setShowProducts] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('c1');
   // "Explore Categories" fetched from the backend (subcategories of daily essentials).
@@ -764,7 +768,27 @@ const GroceryScreen = ({
               <BannerCarousel
                 banners={mainBanners}
                 imageStyle={styles.banner}
-                onPress={() => openProducts(null)}
+                onPress={banner => {
+                  console.log('[GROCERY] banner shops ---------------->', JSON.stringify({
+                    shopId: banner?.shop_id,
+                    shopName: banner?.shop_name,
+                    shopImage: banner?.shop_image,
+                    bannerKeys: banner ? Object.keys(banner) : [],
+                    banner,
+                  }, null, 2));
+                  // A banner tied to a shop opens just that shop, not every shop.
+                  const sid = banner && banner.shop_id;
+                  if (sid != null && String(sid).trim() !== '' && String(sid) !== '0') {
+                    setSelectedCategoryTitle(
+                      banner.shop_name || banner.banner_name || banner.category_name || 'Shop',
+                    );
+                    setSelectedShopIds(String(sid));
+                    setSelectedShopCategoryId(GROCERY_CATEGORY_ID);
+                    setShowCategoryShops(true);
+                    return;
+                  }
+                  openProducts(null);
+                }}
                 dotColor={TEAL}
               />
             </View>
@@ -991,11 +1015,13 @@ const GroceryScreen = ({
         <Modal
           visible
           transparent
+          statusBarTranslucent
+          navigationBarTranslucent
           animationType="slide"
           onRequestClose={() => setVariantProduct(null)}
         >
           <View style={styles.variantOverlay}>
-            <View style={styles.variantSheet}>
+            <View style={[styles.variantSheet, variantSheetPad]}>
               <View style={styles.variantHeader}>
                 <Text style={styles.variantTitle} numberOfLines={1}>
                   {variantProduct.name}

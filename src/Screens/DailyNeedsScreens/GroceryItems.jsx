@@ -258,6 +258,9 @@ const GroceryItems = ({
   onNavigateToWishlist,
 }) => {
   const insets = useSafeAreaInsets();
+  // Keeps the variant sheet's Add to Cart button clear of the system navigation bar
+  // (gesture bar / 3-button nav). RN's own SafeAreaView does nothing on Android.
+  const variantSheetPad = { paddingBottom: Math.max(insets.bottom, 12) + 16 };
   const [cartOpen, setCartOpen] = useState(false);
   const [detailProduct, setDetailProduct] = useState(null);
   // Variant (size) picker opened by ADD on a multi-quantity product, so ADD adds
@@ -710,6 +713,8 @@ const GroceryItems = ({
         <Modal
           visible={sortOpen}
           transparent
+          statusBarTranslucent
+          navigationBarTranslucent
           animationType="slide"
           onRequestClose={() => setSortOpen(false)}
         >
@@ -757,6 +762,8 @@ const GroceryItems = ({
           <Modal
             visible
             transparent
+            statusBarTranslucent
+            navigationBarTranslucent
             animationType="slide"
             onRequestClose={() => setPickerProduct(null)}
           >

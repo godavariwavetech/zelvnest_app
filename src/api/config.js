@@ -22,6 +22,7 @@
 // PRODUCTION. Used for release builds and for testing against live data.
 // Switch back to this before making a release build.
 export const BASE_URL = 'https://zelvnest.com:2414/public_app';
+//export const BASE_URL = 'http://192.168.0.122:2409/public_app';
 
 // ACTIVE: LOCAL backend on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
 // `localhost` on the phone is forwarded to this PC by the tunnel, so the backend
