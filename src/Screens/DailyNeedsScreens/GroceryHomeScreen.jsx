@@ -865,18 +865,16 @@ const GroceryScreen = ({
           }
         />
       ) : (
-        Array.from({ length: Math.ceil(getFilteredCategories(categoryItems).length / 3) }).map((_, pageIndex) => (
-          <ScrollView
-            key={pageIndex}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.categoryRow}
-          >
-            {getFilteredCategories(categoryItems).slice(pageIndex * 3, (pageIndex + 1) * 3).map(item => (
-              <CategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
-            ))}
-          </ScrollView>
-        ))
+        // Every store (Water included) in one horizontally scrolling line.
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryRow}
+        >
+          {getFilteredCategories(categoryItems).map(item => (
+            <CategoryCard key={item.id} item={item} onPress={() => openCategory(item)} />
+          ))}
+        </ScrollView>
       )}
 
       {/* Fast selling Products — live shop catalog, sorted by discount. */}
@@ -1314,14 +1312,18 @@ const styles = StyleSheet.create({
   },
   categoryItem: {
     alignItems: 'center',
-    width: wp('38%'),
-    marginRight: wp('3%'),
+    width: wp('20%'),
+    marginRight: wp('3.5%'),
     marginBottom: hp('0%'),
   },
+  // Every store tile is the same fixed square, whatever its image's own shape.
   categoryCircle: {
-    width: wp('38%'),
-    height: wp('22%'),
+    width: wp('20%'),
+    height: wp('20%'),
     alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: wp('3%'),
+    overflow: 'hidden',
   },
   categoryImage: {
     width: '100%',
@@ -1339,6 +1341,8 @@ const styles = StyleSheet.create({
     color: '#333333',
     marginTop: 8,
     fontWeight: '500',
+    textAlign: 'center',
+    width: '100%',
   },
 
   // ---- Product row / card ----

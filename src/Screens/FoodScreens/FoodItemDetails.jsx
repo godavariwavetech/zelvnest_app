@@ -372,17 +372,8 @@ const FoodItemDetails = ({
           )}
         </View>
 
-        {/* Floating cart bar */}
-        {cartCount > 0 && (
-          <CartBar
-            entries={cartEntries}
-            count={cartCount}
-            total={cartTotal}
-            onPress={onCartPress}
-            hasBottomTab={false}
-            style={{ bottom: bottomBarH + hp('1.5%') }}
-          />
-        )}
+        {/* No floating cart bar on the details screen: it covered the price /
+            Add to cart bar. The cart is reachable from the list behind. */}
       </View>
     </Modal>
   );

@@ -797,7 +797,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
 
         {/* Menu floating button — opens a sheet listing this shop's item names */}
         <TouchableOpacity
-          style={styles.floatingMenuBtn}
+          style={[styles.floatingMenuBtn, { bottom: insets.bottom + hp('3%') }]}
           activeOpacity={0.8}
           onPress={() => setMenuOpen(true)}
         >
@@ -809,6 +809,8 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
           visible={menuOpen}
           transparent
           animationType="slide"
+          statusBarTranslucent
+          navigationBarTranslucent
           onRequestClose={() => setMenuOpen(false)}
         >
           <TouchableOpacity
@@ -816,7 +818,7 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
             activeOpacity={1}
             onPress={() => setMenuOpen(false)}
           >
-            <View style={styles.menuModalContent}>
+            <View style={[styles.menuModalContent, { paddingBottom: insets.bottom + hp('3%') }]}>
               <View style={styles.menuModalHeader}>
                 <Text style={styles.menuModalTitle}>Menu</Text>
                 <TouchableOpacity activeOpacity={0.7} onPress={() => setMenuOpen(false)}>
@@ -884,7 +886,8 @@ const FoodShopItems = ({ shop, onClose, customer, location, onNavigateToOrders, 
             entries={cartEntries} 
             count={cartCount} 
             total={cartTotal} 
-            onPress={() => setCartOpen(true)} 
+            onPress={() => setCartOpen(true)}
+            style={{ bottom: insets.bottom + hp('11%') }}
           />
         )}
 

@@ -206,16 +206,8 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
           )}
         </View>
 
-        {/* Floating cart bar */}
-        {cartCount > 0 && (
-          <CartBar 
-            entries={cartEntries} 
-            count={cartCount} 
-            total={cartTotal} 
-            onPress={onCartPress}
-            hasBottomTab={false}
-          />
-        )}
+        {/* No floating cart bar on the details screen: it covered the price /
+            Add to cart bar. The cart is reachable from the list behind. */}
       </View>
     </Modal>
   );
