@@ -21,10 +21,12 @@
     "react": "19.3.0",
     "react-native": "0.88.1",
     "react-native-android-location-enabler": "^3.0.1",
+    "react-native-device-info": "^15.0.2",
     "react-native-linear-gradient": "^2.8.3",
     "react-native-maps": "^1.29.11",
     "react-native-responsive-screen": "^1.4.2",
-    "react-native-safe-area-context": "^5.5.2"
+    "react-native-safe-area-context": "^5.5.2",
+    "react-native-version-check": "^3.5.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

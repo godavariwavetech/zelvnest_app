@@ -483,22 +483,29 @@ const WaterTins = ({ visible, onClose, store, onAddToCart, customer, initialTinN
           <Text style={styles.sectionTitle}>Subscriptions</Text>
           <View style={styles.subscriptionInfoCard}>
             <Text style={styles.termsHeading}>Terms and Conditions</Text>
-            {termRows.length ? (
-              termRows.map(row => (
-                <View key={row.key} style={styles.termRow}>
-                  {row.number ? (
-                    <Text style={styles.termNumber}>{row.number}.</Text>
-                  ) : (
-                    <View style={styles.termBullet} />
-                  )}
-                  <Text style={styles.termText}>{row.text}</Text>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.termsEmpty}>
-                Subscription information is not available right now.
-              </Text>
-            )}
+            {/* Fixed-height box: the heading stays put and only the terms scroll. */}
+            <ScrollView
+              style={styles.termsScroll}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+            >
+              {termRows.length ? (
+                termRows.map(row => (
+                  <View key={row.key} style={styles.termRow}>
+                    {row.number ? (
+                      <Text style={styles.termNumber}>{row.number}.</Text>
+                    ) : (
+                      <View style={styles.termBullet} />
+                    )}
+                    <Text style={styles.termText}>{row.text}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.termsEmpty}>
+                  Subscription information is not available right now.
+                </Text>
+              )}
+            </ScrollView>
           </View>
         </ScrollView>
 
@@ -1139,6 +1146,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: '#1A1A1A',
+  },
+  termsScroll: {
+    height: hp('22%'),
   },
   termRow: {
     flexDirection: 'row',
