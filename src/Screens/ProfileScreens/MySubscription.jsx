@@ -79,6 +79,7 @@ const SubscriptionCard = ({ item, onPress }) => {
               {item.item_name || 'Water Subscription'}
             </Text>
             {!!subtitle && <Text style={styles.storeDesc}>{subtitle}</Text>}
+            {!!item.order_id && <Text style={styles.storeDesc}>Order ID: {item.order_id}</Text>}
           </View>
         </View>
         <View style={[styles.badge, badgeStyleFor(status)]}>

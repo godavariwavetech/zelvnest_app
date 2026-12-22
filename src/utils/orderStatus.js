@@ -3,6 +3,7 @@
 // order_lst_t.order_status codes known to the app:
 //   0 = placed (the only state /cancleorder accepts), 1 = accepted by the store,
 //   4 = cancelled (written by /cancleorder), 7 = awaiting payment (hidden by the API).
+// The delivery app writes 2 (picked up, deliveryboy_pickup_time) and 3 (delivered).
 // Older rows used 5 for cancelled, so that is still read as cancelled. Milestone
 // timestamps (accept_order_date_time, order_deliverd_date_time, ...) take
 // precedence over the code, because they are what the backend records as the
@@ -10,7 +11,7 @@
 
 const has = v => v != null && v !== '' && v !== '0000-00-00 00:00:00';
 
-const pickupTime = o => o.order_pickup_date_time || o.pickup_order_date_time || o.out_for_delivery_date_time;
+const pickupTime = o => o.deliveryboy_pickup_time || o.order_pickup_date_time || o.pickup_order_date_time || o.out_for_delivery_date_time;
 const rejectTime = o => o.reject_order_date_time || o.order_reject_date_time;
 
 export const CANCEL_WINDOW_HINT =
@@ -20,11 +21,13 @@ export const CANCEL_WINDOW_HINT =
 export const statusLabel = order => {
   const o = order || {};
   const code = Number(o.order_status);
-  if (has(o.order_deliverd_date_time)) return 'Delivered';
+  if (has(o.order_deliverd_date_time) || code === 3) return 'Delivered';
   if (code === 4 || code === 5 || has(o.order_cancel_msg)) return 'Cancelled';
   if (has(rejectTime(o)) || has(o.order_reject_msg)) return 'Rejected';
-  if (has(pickupTime(o))) return 'Out for delivery';
-  if (code === 1 || has(o.accept_order_date_time)) return 'Accepted';
+  if (has(pickupTime(o)) || code === 2) return 'Out for delivery';
+  // 8 = a delivery partner accepted it (delivery_accepted_date_time); the vendor's
+  // accept writes only order_status 1, with no timestamp.
+  if (code === 1 || code === 8 || has(o.accept_order_date_time) || has(o.delivery_accepted_date_time)) return 'Accepted';
   return 'Placed';
 };
 
@@ -47,7 +50,7 @@ export const buildOrderTimeline = order => {
   const status = statusLabel(o);
   const times = {
     Placed: o.order_date_time || o.order_date,
-    Accepted: o.accept_order_date_time,
+    Accepted: o.accept_order_date_time || o.delivery_accepted_date_time,
     'Out for delivery': pickupTime(o),
     Delivered: o.order_deliverd_date_time,
   };

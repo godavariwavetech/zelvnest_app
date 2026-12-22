@@ -785,7 +785,20 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
         {/* Order status — every step and timestamp comes from the order row's
             own milestone columns, so a step only lights up once the backend has
             actually recorded it. */}
-        <Text style={styles.sectionTitle}>Order Status</Text>
+        <View style={styles.statusHeader}>
+          <Text style={[styles.sectionTitle, styles.statusHeaderTitle]}>Order Status</Text>
+          <TouchableOpacity
+            style={styles.refreshBtn}
+            activeOpacity={0.7}
+            onPress={onRefresh}
+            disabled={refreshing}>
+            {refreshing ? (
+              <ActivityIndicator size="small" color={TEAL} />
+            ) : (
+              <Text style={styles.refreshBtnText}>↻ Refresh</Text>
+            )}
+          </TouchableOpacity>
+        </View>
         <View style={styles.card}>
           {timeline.map((step, idx) => (
             <TimelineStep
@@ -936,6 +949,25 @@ const styles = StyleSheet.create({
     marginBottom: hp('1%'),
     marginLeft: 2,
   },
+
+  statusHeader: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+  },
+  statusHeaderTitle: { marginBottom: hp('1%') },
+  refreshBtn: {
+    minWidth: wp('22%'),
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 15,
+    borderWidth: 1,
+    borderColor: TEAL,
+    marginBottom: hp('1%'),
+  },
+  refreshBtnText: { fontSize: wp('3.2%'), fontWeight: '600', color: TEAL },
 
   card: {
     backgroundColor: '#FFFFFF',
