@@ -31,7 +31,7 @@ import DeliveryInstructionsCard from '../../components/DeliveryInstructionsCard'
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
 import Address from '../ProfileScreens/Address';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
-import { hasWaterCartConflict } from '../../utils/cartKind';
+import { hasWaterCartConflict, multiShopNeedsGrocery } from '../../utils/cartKind';
 import {
   isItemUnavailable,
   isVariantAvailable,
@@ -899,6 +899,7 @@ const DailyNeedsCart = ({
   // Empties the whole cart after a confirmation. Not every parent passes onClear,
   // so the shared grocery cart is cleared directly as well (same as after an order).
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
+  const [groceryNeededOpen, setGroceryNeededOpen] = useState(false);
   const confirmClearCart = () => setClearConfirmOpen(true);
   const doClearCart = () => {
     setClearConfirmOpen(false);
@@ -1150,6 +1151,11 @@ const DailyNeedsCart = ({
         'Order Water separately',
         'Water cannot be combined with Food & Treats or Daily Needs items. Please place Water as a separate order.',
       );
+      return;
+    }
+
+    if (multiShopNeedsGrocery(entries)) {
+      setGroceryNeededOpen(true);
       return;
     }
 
@@ -2069,6 +2075,32 @@ const DailyNeedsCart = ({
           </Text>
         </TouchableOpacity>
         </View>
+
+      <Modal
+        visible={groceryNeededOpen}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setGroceryNeededOpen(false)}
+      >
+        <View style={styles.clearModalBackdrop}>
+          <View style={styles.clearModalCard}>
+            <Text style={styles.clearModalTitle}>Add Grocery or Vegetables</Text>
+            <Text style={styles.clearModalMsg}>
+              To order from multiple shops, your cart needs at least one Grocery or
+              Vegetables item. Add one, or order from a single shop.
+            </Text>
+            <View style={styles.clearModalRow}>
+              <TouchableOpacity
+                style={[styles.clearModalBtn, styles.clearModalConfirm]}
+                onPress={() => setGroceryNeededOpen(false)}
+              >
+                <Text style={styles.clearModalConfirmText}>OK</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={clearConfirmOpen}
