@@ -37,6 +37,7 @@ let pendingOrderId = null;
 
 function handleTap(data) {
   const orderId = data?.order_id;
+  console.log('[PUSH] notification tapped, order', orderId ?? '(no order_id in payload)');
   if (!orderId) return;
   if (openOrderHandler) openOrderHandler(String(orderId));
   else pendingOrderId = String(orderId);

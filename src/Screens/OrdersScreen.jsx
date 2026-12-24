@@ -171,7 +171,9 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
     }
     try {
       setOrders(current => current == null ? null : current);
-      setOrders(await getOrderList(customerId));
+      const list = await getOrderList(customerId);
+      console.log('[OrdersScreen] orders (full)', JSON.stringify(list, null, 2));
+      setOrders(list);
     } catch (e) {
       console.log('[OrdersScreen] getOrderList error:', e.message);
       setOrders(current => current || []);
@@ -214,13 +216,22 @@ const OrdersScreen = ({ customer, onBack, focusOrderId = null, onFocusHandled })
     }
   };
 
+  const focusRetryRef = React.useRef(null);
   // Jump straight into the just-placed order once the list has it.
   useEffect(() => {
     if (focusOrderId == null || !orders) return;
     const match = orders.find(o => String(o.id) === String(focusOrderId));
+    if (!match && focusRetryRef.current !== String(focusOrderId)) {
+      // The list on screen predates this order (e.g. a notification arrived for a
+      // newer order): reload once and look again instead of dropping the tap.
+      focusRetryRef.current = String(focusOrderId);
+      loadOrders();
+      return;
+    }
+    focusRetryRef.current = null;
     if (match) setSelectedOrder(match);
     onFocusHandled && onFocusHandled();
-  }, [focusOrderId, orders, onFocusHandled]);
+  }, [focusOrderId, orders, onFocusHandled, loadOrders]);
 
   // Android back on the order details page returns to the order list.
   useHardwareBack(() => {

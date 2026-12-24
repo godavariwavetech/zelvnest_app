@@ -42,6 +42,15 @@ export async function markNotificationsRead(customerId, id) {
   return post(ENDPOINTS.markCustomerNotificationsRead, payload, 'markNotificationsRead');
 }
 
+// POST /deletecustomernotifications  body: { customer_id, id? } (no id = clear all)
+export async function deleteNotifications(customerId, id) {
+  const payload = { customer_id: Number(customerId) };
+  if (id != null) payload.id = id;
+  const json = await post(ENDPOINTS.deleteCustomerNotifications, payload, 'deleteNotifications');
+  if (json?.status !== 200) throw new Error(json?.msg || 'Could not clear notifications');
+  return json;
+}
+
 // POST /notificationslist
 //   body: { location_id }
 //   -> { status: 200, data: [ { id, notification_title, notification_description } ] }

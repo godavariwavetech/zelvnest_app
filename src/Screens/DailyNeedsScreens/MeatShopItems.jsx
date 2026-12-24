@@ -19,6 +19,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
+import ItemCard from '../../components/ItemCard';
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
 import MeatDetails from './MeatDetails';
@@ -100,71 +101,18 @@ const filterMatches = (itemTag, filterName) => {
   return !!a && !!b && (a.includes(b) || b.includes(a));
 };
 
-const ItemCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) => {
-  // Inactive in this shop: real details shown, ordering blocked.
-  const unavailable = isItemUnavailable(item);
-  return (
-  <TouchableOpacity style={[styles.card, unavailable && styles.cardUnavailable]} activeOpacity={0.9} onPress={() => onOpen && onOpen(item)}>
-    <View style={styles.cardImage}>
-      <Image source={item.image} style={styles.cardImageInner} resizeMode="cover" />
-
-      <WishlistHeart
-        entry={toWishlistEntry(item, source)}
-        buttonStyle={styles.wishlistBtn}
-        iconStyle={styles.wishlistIcon}
-      />
-
-      <View style={styles.ratingBadge}>
-        <Text style={styles.ratingStar}>★</Text>
-        <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
-      </View>
-
-      {cartEnabled && (
-        <View style={styles.addOnImage}>
-          {qty > 0 ? (
-            <View style={styles.qtyStepper}>
-              <TouchableOpacity style={styles.qtyBtn} activeOpacity={0.7} onPress={() => onDec && onDec(item.id)}>
-                <Text style={styles.qtySign}>−</Text>
-              </TouchableOpacity>
-              <Text style={styles.qtyValue}>{qty}</Text>
-              <TouchableOpacity style={styles.qtyBtn} activeOpacity={unavailable ? 1 : 0.7} disabled={unavailable} onPress={() => {
-                console.log('[ItemCard] incrementing item:', { id: item.id, shopName: item.shop_name, shopImage: item.shop_image });
-                onAdd && onAdd(item);
-              }}>
-                <Text style={styles.qtySign}>＋</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity style={[styles.addBtn, unavailable && styles.addBtnDisabled]} activeOpacity={unavailable ? 1 : 0.8} disabled={unavailable} onPress={() => {
-              console.log('[ItemCard] adding item:', { id: item.id, shopName: item.shop_name, shopImage: item.shop_image });
-              onAdd && onAdd(item);
-            }}>
-              <Text style={styles.addBtnText}>ADD</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-    </View>
-
-    {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
-
-    <Text style={styles.cardName} numberOfLines={1}>
-      {item.name}
-    </Text>
-
-    <View style={styles.priceLine}>
-      <Text style={styles.price}>₹{item.price}</Text>
-      {item.mrp > item.price && <Text style={styles.mrp}>₹{item.mrp}</Text>}
-      {item.off > 0 && <Text style={styles.off}>{item.off}% off</Text>}
-      {!!item.size && (
-        <View style={styles.sizePill}>
-          <Text style={styles.sizeText}>{item.size}</Text>
-        </View>
-      )}
-    </View>
-  </TouchableOpacity>
-  );
-};
+const MeatShopCard = ({ item, qty = 0, onAdd, onDec, cartEnabled, source, onOpen }) => (
+  <ItemCard
+    item={item}
+    qty={qty}
+    cartEnabled={cartEnabled}
+    onAdd={onAdd}
+    onDec={() => onDec && onDec(item.id)}
+    onPress={() => onOpen && onOpen(item)}
+    wishlistEntry={toWishlistEntry(item, source)}
+    style={{ width: '48%', marginBottom: 12 }}
+  />
+);
 
 /**
  * Meat shop items screen with shop details header.
@@ -364,7 +312,7 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
               <View style={styles.gridContent}>
                 <View style={styles.gridWrap}>
                   {shownItems.map(item => (
-                    <ItemCard
+                    <MeatShopCard
                       key={item.id}
                       item={item}
                       qty={qtyOf(item.id)}

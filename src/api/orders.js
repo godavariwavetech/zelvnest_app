@@ -20,7 +20,7 @@ export async function getOrderList(customerId, orderId = 0) {
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  console.log('[ORDERS] getOrderList -> response', data);
+  console.log('[ORDERS] getOrderList -> response (full)', JSON.stringify(data, null, 2));
   return Array.isArray(data?.data) ? data.data : [];
 }
 
@@ -123,7 +123,7 @@ export async function getOrderDetails(orderId) {
     body: JSON.stringify(payload),
   });
   const data = await res.json();
-  console.log('[ORDERS] getOrderDetails -> response', data);
+  console.log('[ORDERS] getOrderDetails -> response (full)', JSON.stringify(data, null, 2));
 
   const list = Array.isArray(data?.data) ? data.data : [];
   // item_image may be an external CDN URL or a server-local upload URL.

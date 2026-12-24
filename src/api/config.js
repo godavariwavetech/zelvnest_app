@@ -100,6 +100,7 @@ export const ENDPOINTS = {
   getCustomerNotifications: '/getcustomernotifications', // POST body: { customer_id, limit, offset } -> this customer's notification history
   getUnreadNotificationCount: '/getunreadnotificationcount', // POST body: { customer_id } -> { status, data: { unread_count } }
   markCustomerNotificationsRead: '/markcustomernotificationsread', // POST body: { customer_id, id? } -> marks one (id) or all as read
+  deleteCustomerNotifications: '/deletecustomernotifications', // POST body: { customer_id, id? } -> clears one (id) or all
   notificationsList: '/notificationslist', // POST body: { location_id } -> [ { id, notification_title, notification_description } ] from notifications_t
   postPlayerId: '/postplayer_id', // POST body: { user_id, player_id } -> upserts the customer's FCM device token in player_ids_list_t (user_type 0 is set server-side)
   getOrderList: '/getorderlist', // POST body: { customer_id, order_id } (order_id 0 = all) -> that customer's orders (order_lst_t + shop info)

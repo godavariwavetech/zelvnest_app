@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
+import ItemCard from '../../components/ItemCard';
 import CartBar from '../../components/CartBar';
 import { cartKeyOf, qtyOf, findCartKey } from '../../utils/groceryCart';
 import {
@@ -45,60 +46,15 @@ const Stars = ({ rating }) => {
 };
 
 const RelatedCard = ({ item, qty = 0, onAdd, onDec, onPress, wishlistSource = {} }) => (
-  <TouchableOpacity style={styles.relCard} activeOpacity={0.85} onPress={onPress}>
-    <View style={[styles.relImage, { backgroundColor: item.tint }]}>
-      <Image source={item.image} style={styles.relImageInner} resizeMode="cover" />
-
-      <WishlistHeart
-        entry={toWishlistEntry(item, wishlistSource)}
-        buttonStyle={styles.relWishlist}
-        iconStyle={styles.relWishlistIcon}
-      />
-
-      <View style={styles.relRating}>
-        <Text style={styles.relRatingStar}>★</Text>
-        <Text style={styles.relRatingText}>{item.rating.toFixed(1)}</Text>
-      </View>
-
-      <View style={styles.relAddWrap}>
-        {qty > 0 ? (
-          <View style={styles.relStepper}>
-            <TouchableOpacity style={styles.relStepBtn} activeOpacity={0.7} onPress={(e) => {
-              e.stopPropagation();
-              onDec && onDec(item.id);
-            }}>
-              <Text style={styles.relStepSign}>−</Text>
-            </TouchableOpacity>
-            <Text style={styles.relStepQty}>{qty}</Text>
-            <TouchableOpacity style={styles.relStepBtn} activeOpacity={0.7} disabled={isItemUnavailable(item)} onPress={(e) => {
-              e.stopPropagation();
-              onAdd && onAdd(item);
-            }}>
-              <Text style={styles.relStepSign}>＋</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity
-            style={[styles.relAddBtn, isItemUnavailable(item) && styles.addToCartBtnDisabled]}
-            activeOpacity={0.8}
-            disabled={isItemUnavailable(item)}
-            onPress={(e) => {
-              e.stopPropagation();
-              onAdd && onAdd(item);
-            }}>
-            <Text style={styles.relAddText}>ADD</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
-
-    <Text style={styles.relName} numberOfLines={1}>{item.name}</Text>
-    <View style={styles.relPriceLine}>
-      <Text style={styles.relPrice}>₹{item.price}</Text>
-      <Text style={styles.relMrp}>MRP ₹{item.mrp}</Text>
-    </View>
-    <Text style={styles.relOff}>{item.off}% OFF</Text>
-  </TouchableOpacity>
+  <ItemCard
+    item={item}
+    qty={qty}
+    onAdd={onAdd}
+    onDec={() => onDec && onDec(item.id)}
+    onPress={onPress}
+    wishlistEntry={toWishlistEntry(item, wishlistSource)}
+    style={{ width: '48%', marginBottom: 12 }}
+  />
 );
 
 const ProductDetails = ({ visible, onClose, product, related = [], wishlistSource = {}, wishlistEntry = null, cart = {}, onAdd, onDec, onAddVariant, onRemove, onOpen, shopStatusMap = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {

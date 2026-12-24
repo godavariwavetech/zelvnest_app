@@ -18,6 +18,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
+import ItemCard from '../../components/ItemCard';
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
 import ProductDetails from './ProductDetails';
@@ -125,104 +126,18 @@ const CategoryItem = ({ item, active, onPress }) => {
 
 // onAdd/onDec are bound to this product by the parent (which opens the variant
 // picker for multi-quantity items), so they take no args here.
-const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => {
-  // All items here come from the shared daily-essentials table (shop_id 0).
-  const wishlistSource = { table_name: ITEMS_TABLE, shop_id: item.shop_id ?? '0' };
-  const [imgError, setImgError] = useState(false);
-  const source = item.image && !imgError ? item.image : itemPlaceholder;
-  // Inactive in its shop. Kept distinct from isInactiveShop (shop closed).
-  const itemUnavailable = isItemUnavailable(item);
-  const blocked = isInactiveShop || itemUnavailable;
-  return (
-    <TouchableOpacity 
-      style={[styles.card, blocked && styles.cardMuted]} 
-      activeOpacity={0.85} 
-      onPress={() => onOpen && onOpen(item)}
-    >
-      <View style={[styles.cardImage, { backgroundColor: item.tint }]}>
-        <Image
-          source={source}
-          style={[styles.cardImageInner, blocked && styles.cardImageMuted]}
-          resizeMode="cover"
-          onError={() => setImgError(true)}
-        />
-
-        {item.bestseller && (
-          <View style={styles.bestBadge}>
-            <Text style={styles.bestText}>Bestseller</Text>
-          </View>
-        )}
-
-        {/* One label whatever the reason (shop or product), per the backend's
-            availability_status. */}
-        {blocked && (
-          <View style={styles.shopClosedBadge}>
-            <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
-          </View>
-        )}
-
-        <WishlistHeart
-          entry={toWishlistEntry(item, wishlistSource)}
-          buttonStyle={styles.wishlistBtn}
-          iconStyle={styles.wishlistIcon}
-        />
-
-        <View style={styles.ratingBadge}>
-          <Text style={styles.ratingStar}>★</Text>
-          <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
-        </View>
-
-        <View style={styles.addOnImage}>
-          {qty > 0 ? (
-            <View style={styles.qtyStepper}>
-              <TouchableOpacity 
-                style={styles.qtyBtn} 
-                activeOpacity={0.7} 
-                onPress={() => !blocked && onDec && onDec()}
-                disabled={blocked}
-              >
-                <Text style={styles.qtySign}>−</Text>
-              </TouchableOpacity>
-              <Text style={styles.qtyValue}>{qty}</Text>
-              <TouchableOpacity 
-                style={styles.qtyBtn} 
-                activeOpacity={0.7} 
-                onPress={() => !blocked && onAdd && onAdd()}
-                disabled={blocked}
-              >
-                <Text style={styles.qtySign}>＋</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <TouchableOpacity 
-              style={[styles.addBtn, blocked && styles.addBtnMuted]} 
-              activeOpacity={blocked ? 0.5 : 0.8} 
-              onPress={() => !blocked && onAdd && onAdd()}
-              disabled={blocked}
-            >
-              <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
-                {blocked ? 'N/A' : 'ADD'}
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-
-      <Text style={styles.cardName} numberOfLines={1}>
-        {item.name}
-      </Text>
-      <Text style={styles.cardSub} numberOfLines={1}>
-        {item.sub}
-      </Text>
-
-      <View style={styles.priceLine}>
-        <Text style={styles.price}>₹{item.price}</Text>
-        <Text style={styles.mrp}>₹{item.mrp.toLocaleString('en-IN')}</Text>
-        <Text style={styles.off}>{item.off}% off</Text>
-      </View>
-    </TouchableOpacity>
-  );
-};
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => (
+  <ItemCard
+    item={item}
+    qty={qty}
+    onAdd={() => onAdd && onAdd()}
+    onDec={() => onDec && onDec()}
+    onPress={() => onOpen && onOpen(item)}
+    blocked={!!isInactiveShop}
+    wishlistEntry={toWishlistEntry(item, { table_name: ITEMS_TABLE, shop_id: item.shop_id ?? '0' })}
+    style={{ width: '48%', marginBottom: 12 }}
+  />
+);
 
 const GroceryProductsScreen = ({
   visible,

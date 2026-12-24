@@ -390,6 +390,17 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
   // One /getorderlist call narrowed to this order. Deliberately never throws: a
   // failed poll keeps the row already on screen instead of blanking a working
   // screen on a flaky connection.
+  // Dump everything this screen receives: the order passed in, the live row and the line items.
+  useEffect(() => {
+    console.log('[OrderDetails] order prop (full)', JSON.stringify(order, null, 2));
+  }, [order]);
+  useEffect(() => {
+    if (liveRow) console.log('[OrderDetails] live order row (full)', JSON.stringify(liveRow, null, 2));
+  }, [liveRow]);
+  useEffect(() => {
+    if (items) console.log('[OrderDetails] items (full)', JSON.stringify(items, null, 2));
+  }, [items]);
+
   const refetchOrder = useCallback(async () => {
     if (!orderId || !customerId) return;
     try {
@@ -816,6 +827,20 @@ const DailyEssentailsOrderDetails = ({ order, customer, onBack, onCancelled }) =
           )}
         </View>
 
+        {/* Delivery OTP — shown once the order is accepted (and while out for delivery), so the customer
+            can give it to the delivery partner (who verifies it on their side). */}
+        {(status === 'Accepted' || status === 'Out for delivery') && !!String(liveOrder?.customer_otp ?? '').trim() && (
+          <View style={styles.otpCard}>
+            <View style={styles.otpTextWrap}>
+              <Text style={styles.otpTitle}>Delivery OTP</Text>
+              <Text style={styles.otpHint}>Share this code with the delivery partner when your order arrives.</Text>
+            </View>
+            <View style={styles.otpBox}>
+              <Text style={styles.otpValue}>{String(liveOrder.customer_otp).trim()}</Text>
+            </View>
+          </View>
+        )}
+
         {/* Why it was cancelled, when it was. */}
         {cancelled && !!liveOrder.order_cancel_msg && (
           <>
@@ -940,6 +965,29 @@ const styles = StyleSheet.create({
     paddingHorizontal: wp('4%'),
     paddingTop: hp('1.8%'),
   },
+
+  otpCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#EAF7FB',
+    borderWidth: 1,
+    borderColor: TEAL,
+    borderRadius: 14,
+    padding: wp('4%'),
+    marginTop: hp('1.4%'),
+  },
+  otpTextWrap: { flex: 1, paddingRight: wp('3%') },
+  otpTitle: { fontSize: wp('4%'), fontWeight: '700', color: '#1A1A1A' },
+  otpHint: { fontSize: wp('3.2%'), color: '#5A5A5A', marginTop: 2, lineHeight: wp('4.6%') },
+  otpBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#BFE3EE',
+    paddingHorizontal: wp('4%'),
+    paddingVertical: hp('1%'),
+  },
+  otpValue: { fontSize: wp('6%'), fontWeight: '800', color: TEAL, letterSpacing: 4 },
 
   sectionTitle: {
     fontSize: wp('4%'),

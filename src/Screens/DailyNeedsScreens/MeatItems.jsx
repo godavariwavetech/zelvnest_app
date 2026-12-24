@@ -17,6 +17,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
+import ItemCard from '../../components/ItemCard';
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
 import MeatDetails from './MeatDetails';
@@ -41,51 +42,15 @@ const PRODUCTS = [
 ];
 
 const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, source }) => (
-  <TouchableOpacity style={styles.card} activeOpacity={0.9} onPress={() => onOpen && onOpen(item)}>
-    <View style={styles.cardImage}>
-      <Image source={item.image} style={styles.cardImageInner} resizeMode="cover" />
-
-      <WishlistHeart
-        entry={toWishlistEntry(item, source)}
-        buttonStyle={styles.wishlistBtn}
-        iconStyle={styles.wishlistIcon}
-      />
-
-      <View style={styles.ratingBadge}>
-        <Text style={styles.ratingStar}>★</Text>
-        <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
-      </View>
-
-      <View style={styles.addOnImage}>
-        {qty > 0 ? (
-          <View style={styles.qtyStepper}>
-            <TouchableOpacity style={styles.qtyBtn} activeOpacity={0.7} onPress={() => onDec && onDec(item.id)}>
-              <Text style={styles.qtySign}>−</Text>
-            </TouchableOpacity>
-            <Text style={styles.qtyValue}>{qty}</Text>
-            <TouchableOpacity style={styles.qtyBtn} activeOpacity={0.7} onPress={() => onAdd && onAdd(item)}>
-              <Text style={styles.qtySign}>＋</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity style={styles.addBtn} activeOpacity={0.8} onPress={() => onAdd && onAdd(item)}>
-            <Text style={styles.addBtnText}>ADD</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
-
-    <Text style={styles.cardName} numberOfLines={1}>
-      {item.name}
-    </Text>
-
-    <View style={styles.priceLine}>
-      <Text style={styles.price}>₹{item.price}</Text>
-      <View style={styles.sizePill}>
-        <Text style={styles.sizeText}>{item.size}</Text>
-      </View>
-    </View>
-  </TouchableOpacity>
+  <ItemCard
+    item={item}
+    qty={qty}
+    onAdd={onAdd}
+    onDec={() => onDec && onDec(item.id)}
+    onPress={() => onOpen && onOpen(item)}
+    wishlistEntry={toWishlistEntry(item, source)}
+    style={{ width: '48%', marginBottom: 12 }}
+  />
 );
 
 const MeatItems = ({ visible, onClose, shop, cart = {}, onAdd, onDec, onRemove }) => {

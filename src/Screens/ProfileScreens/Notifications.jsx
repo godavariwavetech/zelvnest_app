@@ -7,6 +7,8 @@ import {
   RefreshControl,
   TouchableOpacity,
   ActivityIndicator,
+  Alert,
+  Modal,
 } from 'react-native';
 import {
   widthPercentageToDP as wp,
@@ -14,7 +16,7 @@ import {
 } from 'react-native-responsive-screen';
 import ScreenHeader from '../../components/ScreenHeader';
 import { LoadingState, ErrorState, EmptyState } from '../../components/DataState';
-import { getCustomerNotifications, markNotificationsRead } from '../../api/notifications';
+import { getCustomerNotifications, markNotificationsRead, deleteNotifications } from '../../api/notifications';
 import { useOrderNav } from '../../context/OrderNavContext';
 
 const TEAL = '#0E7C9D';
@@ -47,6 +49,8 @@ const Notifications = ({ onBack, customer }) => {
   const [items, setItems] = useState(null); // null = loading
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const itemsRef = useRef([]);
@@ -99,6 +103,32 @@ const Notifications = ({ onBack, customer }) => {
     load();
   };
 
+  const clearOne = async n => {
+    try {
+      await deleteNotifications(customerId, n.id);
+      itemsRef.current = itemsRef.current.filter(x => x.id !== n.id);
+      setItems(itemsRef.current);
+    } catch (e) {
+      Alert.alert('Could not clear', e.message);
+    }
+  };
+
+  const clearAll = async () => {
+    setClearing(true);
+    try {
+      await deleteNotifications(customerId);
+      itemsRef.current = [];
+      setItems([]);
+      setHasMore(false);
+      setConfirmOpen(false);
+    } catch (e) {
+      setConfirmOpen(false);
+      Alert.alert('Could not clear', e.message);
+    } finally {
+      setClearing(false);
+    }
+  };
+
   const onPressItem = n => {
     if (n.reference_id != null && openOrder) openOrder(n.reference_id);
   };
@@ -121,6 +151,9 @@ const Notifications = ({ onBack, customer }) => {
           <EmptyState message="You have no notifications yet." />
         ) : (
           <>
+            <TouchableOpacity style={styles.clearAllBtn} onPress={() => setConfirmOpen(true)} activeOpacity={0.7}>
+              <Text style={styles.clearAllText}>🗑  Clear all</Text>
+            </TouchableOpacity>
             {items.map((n, i) => (
               <TouchableOpacity
                 key={n.id ?? i}
@@ -134,6 +167,14 @@ const Notifications = ({ onBack, customer }) => {
                   {!!bodyOf(n) && <Text style={styles.body}>{bodyOf(n)}</Text>}
                   {!!timeOf(n) && <Text style={styles.time}>{formatTime(timeOf(n))}</Text>}
                 </View>
+                <TouchableOpacity
+                  style={styles.clearBtn}
+                  onPress={() => clearOne(n)}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  activeOpacity={0.6}
+                >
+                  <Text style={styles.clearBtnText}>✕</Text>
+                </TouchableOpacity>
               </TouchableOpacity>
             ))}
             {hasMore && (
@@ -148,6 +189,42 @@ const Notifications = ({ onBack, customer }) => {
           </>
         )}
       </ScrollView>
+
+      <Modal
+        visible={confirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !clearing && setConfirmOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.modalTitle}>Clear all notifications?</Text>
+            <Text style={styles.modalMsg}>This removes every notification from your list.</Text>
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalCancel]}
+                activeOpacity={0.8}
+                disabled={clearing}
+                onPress={() => setConfirmOpen(false)}
+              >
+                <Text style={styles.modalCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtn, styles.modalConfirm]}
+                activeOpacity={0.8}
+                disabled={clearing}
+                onPress={clearAll}
+              >
+                {clearing ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalConfirmText}>Clear all</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -172,6 +249,58 @@ const styles = StyleSheet.create({
   title: { fontSize: wp('3.9%'), fontWeight: '700', color: '#1A1A1A' },
   body: { fontSize: wp('3.4%'), color: '#5A5A5A', marginTop: hp('0.5%'), lineHeight: wp('5%') },
   time: { fontSize: wp('3%'), color: '#9AA0A6', marginTop: hp('0.6%') },
+  clearAllBtn: {
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: wp('3.5%'),
+    paddingVertical: hp('0.7%'),
+    marginBottom: hp('1.2%'),
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#F3C5C5',
+    backgroundColor: '#FDECEC',
+  },
+  clearAllText: { color: '#D32F2F', fontWeight: '700', fontSize: wp('3.4%') },
+  clearBtn: {
+    width: wp('6.5%'),
+    height: wp('6.5%'),
+    borderRadius: wp('3.25%'),
+    backgroundColor: '#F1F3F4',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: wp('2%'),
+    alignSelf: 'flex-start',
+  },
+  clearBtnText: { color: '#6B7378', fontSize: wp('3.2%'), fontWeight: '700', lineHeight: wp('3.8%') },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: wp('8%'),
+  },
+  modalCard: { width: '100%', backgroundColor: '#FFFFFF', borderRadius: 18, padding: wp('5.5%') },
+  modalTitle: { fontSize: wp('4.4%'), fontWeight: '700', color: '#1A1A1A', textAlign: 'center' },
+  modalMsg: {
+    fontSize: wp('3.5%'),
+    color: '#5A5A5A',
+    textAlign: 'center',
+    marginTop: hp('1%'),
+    lineHeight: wp('5.2%'),
+  },
+  modalActions: { flexDirection: 'row', marginTop: hp('2.5%'), gap: wp('3%') },
+  modalBtn: {
+    flex: 1,
+    height: hp('5.8%'),
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancel: { backgroundColor: '#F1F3F4' },
+  modalCancelText: { color: '#3C4043', fontWeight: '700', fontSize: wp('3.8%') },
+  modalConfirm: { backgroundColor: '#D32F2F' },
+  modalConfirmText: { color: '#FFFFFF', fontWeight: '700', fontSize: wp('3.8%') },
   moreBtn: { alignItems: 'center', paddingVertical: hp('1.5%') },
   moreText: { color: TEAL, fontWeight: '700', fontSize: wp('3.8%') },
 });

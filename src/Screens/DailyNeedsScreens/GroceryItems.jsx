@@ -19,6 +19,7 @@ import {
   heightPercentageToDP as hp,
 } from 'react-native-responsive-screen';
 
+import ItemCard from '../../components/ItemCard';
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
 import ProductDetails from './ProductDetails';
@@ -116,100 +117,18 @@ const GREEN = '#2E8B4A';
 //   itemUnavailable -> no size can be ordered (backend availability_status,
 //                      which already includes the shop's status)
 // Either one shows the same "Currently Unavailable" label.
-const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => {
-  const itemUnavailable = isItemUnavailable(item);
-  const blocked = isInactiveShop || itemUnavailable;
-  return (
-  <TouchableOpacity 
-    style={[styles.card, blocked && styles.cardMuted]} 
-    activeOpacity={0.9} 
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, isInactiveShop = false }) => (
+  <ItemCard
+    item={item}
+    qty={qty}
+    onAdd={onAdd}
+    onDec={onDec}
     onPress={() => onOpen && onOpen(item)}
-  >
-    <View style={[styles.cardImage, { backgroundColor: item.tint }]}>
-      <Image 
-        source={item.image} 
-        style={[styles.cardImageInner, blocked && styles.cardImageMuted]} 
-        resizeMode="cover" 
-      />
-
-      {item.bestseller && (
-        <View style={styles.bestBadge}>
-          <Text style={styles.bestText}>Bestseller</Text>
-        </View>
-      )}
-
-      {blocked ? (
-        <View style={styles.shopClosedBadge}>
-          <Text style={styles.shopClosedText}>{UNAVAILABLE_LABEL}</Text>
-        </View>
-      ) : null}
-
-      <WishlistHeart
-        entry={toWishlistEntry(item, { table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' })}
-        buttonStyle={styles.wishlistBtn}
-        iconStyle={styles.wishlistIcon}
-      />
-
-      <View style={styles.ratingBadge}>
-        <Text style={styles.ratingStar}>★</Text>
-        <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
-      </View>
-
-      <View style={styles.addOnImage}>
-        {qty > 0 ? (
-          <View style={styles.qtyStepper}>
-            <TouchableOpacity 
-              style={styles.qtyBtn} 
-              activeOpacity={0.7} 
-              onPress={() => !blocked && onDec && onDec(item)}
-              disabled={blocked}
-            >
-              <Text style={styles.qtySign}>−</Text>
-            </TouchableOpacity>
-            <Text style={styles.qtyValue}>{qty}</Text>
-            <TouchableOpacity 
-              style={styles.qtyBtn} 
-              activeOpacity={0.7} 
-              onPress={() => !blocked && onAdd && onAdd(item)}
-              disabled={blocked}
-            >
-              <Text style={styles.qtySign}>＋</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity 
-            style={[styles.addBtn, blocked && styles.addBtnMuted]} 
-            activeOpacity={blocked ? 0.5 : 0.8} 
-            onPress={() => !blocked && onAdd && onAdd(item)}
-            disabled={blocked}
-          >
-            <Text style={[styles.addBtnText, blocked && styles.addBtnTextMuted]}>
-              {blocked ? 'N/A' : 'ADD'}
-            </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
-
-    <Text style={styles.cardName} numberOfLines={1}>
-      {item.name}
-    </Text>
-    {!isInactiveShop && itemUnavailable ? (
-      <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>
-    ) : (
-      <Text style={styles.cardSub} numberOfLines={1}>
-        {item.sub}
-      </Text>
-    )}
-
-    <View style={styles.priceLine}>
-      <Text style={styles.price}>₹{item.price}</Text>
-      <Text style={styles.mrp}>₹{item.mrp.toLocaleString('en-IN')}</Text>
-      <Text style={styles.off}>{item.off}% off</Text>
-    </View>
-  </TouchableOpacity>
-  );
-};
+    blocked={!!isInactiveShop}
+    wishlistEntry={toWishlistEntry(item, { table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' })}
+    style={{ width: '48%', marginBottom: 12 }}
+  />
+);
 
 // One left-sidebar entry (a shop filter_name, or the "All" chip). Mirrors the
 // DailyNeedsCategories sidebar: image on top, label below, highlighted when active.

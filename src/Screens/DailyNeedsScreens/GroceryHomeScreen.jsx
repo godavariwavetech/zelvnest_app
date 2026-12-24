@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import ItemCard from '../../components/ItemCard';
 import {
   View,
   Text,
@@ -113,92 +114,18 @@ const CategoryCard = ({ item, onPress }) => {
   );
 };
 
-const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource, compact = false }) => {
-  // Inactive in this shop (every variant's active_status is '1'). The card is
-  // still rendered with its real name, image and price — only ordering stops.
-  const unavailable = isItemUnavailable(item);
-  return (
-  <TouchableOpacity
-    style={[styles.productCard, style]}
-    activeOpacity={0.9}
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource }) => (
+  <ItemCard
+    item={item}
+    qty={qty}
+    compact
+    onAdd={() => onAdd && onAdd()}
+    onDec={() => onDec && onDec()}
     onPress={() => onOpen && onOpen(item)}
-  >
-    {/* Image + overlays */}
-    <View style={[styles.productImage, { backgroundColor: item.tint }]}>
-      <RemoteImage
-        uri={item.image?.uri}
-        fallback={productFallback}
-        style={styles.productImageInner}
-      />
-
-      {/* On narrow (3-column) cards the rating moves to the top-left so it can't
-          collide with the ADD / stepper control along the bottom edge. */}
-      <View style={[styles.ratingBadge, compact && styles.ratingBadgeTop]}>
-        <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
-        <Text style={styles.ratingStar}>★</Text>
-      </View>
-
-      <WishlistHeart
-        entry={toWishlistEntry(item, wishlistSource)}
-        buttonStyle={styles.wishlistBtn}
-        iconStyle={styles.wishlistIcon}
-      />
-
-      {/* ADD / quantity control — bottom-right, opposite the rating badge.
-          onAdd/onDec are bound to this product by the parent (which opens the
-          variant picker for multi-quantity items). */}
-      <View style={styles.addOnImage}>
-        {qty > 0 ? (
-          <View style={styles.qtyStepper}>
-            <TouchableOpacity
-              style={styles.qtyBtn}
-              activeOpacity={0.7}
-              onPress={() => onDec && onDec()}
-            >
-              <Text style={styles.qtySign}>−</Text>
-            </TouchableOpacity>
-            <Text style={styles.qtyValue}>{qty}</Text>
-            <TouchableOpacity
-              style={styles.qtyBtn}
-              activeOpacity={unavailable ? 1 : 0.7}
-              disabled={unavailable}
-              onPress={() => onAdd && onAdd()}
-            >
-              <Text style={[styles.qtySign, unavailable && styles.addBtnTextDisabled]}>＋</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <TouchableOpacity
-            style={[styles.addBtn, unavailable && styles.addBtnDisabled]}
-            activeOpacity={unavailable ? 1 : 0.8}
-            disabled={unavailable}
-            onPress={() => onAdd && onAdd()}
-          >
-            <Text style={[styles.addBtnText, unavailable && styles.addBtnTextDisabled]}>ADD</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-    </View>
-
-    {/* Name */}
-    <Text style={styles.productName} numberOfLines={1}>
-      {item.name}
-    </Text>
-
-    {/* Inactive in this shop — shown in search results and rails alike. */}
-    {unavailable && <Text style={styles.unavailableTag}>{UNAVAILABLE_LABEL}</Text>}
-
-    {/* Price */}
-    <View style={styles.priceBlock}>
-      <View style={styles.priceLine}>
-        <Text style={styles.price}>₹{item.price}</Text>
-        <Text style={styles.mrp}>MRP ₹{item.mrp}</Text>
-      </View>
-      <Text style={styles.off}>{item.off}% OFF</Text>
-    </View>
-  </TouchableOpacity>
-  );
-};
+    wishlistEntry={toWishlistEntry(item, wishlistSource)}
+    style={[{ width: wp('36%'), marginRight: 12 }, style]}
+  />
+);
 
 // Map a grouped /getitemslist row into the ProductCard shape, pricing from its
 // first quantity variant (keeps the full `quantities` for later selection).
