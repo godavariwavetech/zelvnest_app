@@ -101,7 +101,7 @@ const RelatedCard = ({ item, qty = 0, onAdd, onDec, onPress, wishlistSource = {}
   </TouchableOpacity>
 );
 
-const ProductDetails = ({ visible, onClose, product, related = [], wishlistSource = {}, cart = {}, onAdd, onDec, onAddVariant, onRemove, onOpen, shopStatusMap = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {
+const ProductDetails = ({ visible, onClose, product, related = [], wishlistSource = {}, wishlistEntry = null, cart = {}, onAdd, onDec, onAddVariant, onRemove, onOpen, shopStatusMap = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {
   const insets = useSafeAreaInsets();
   // Height of the bottom add-to-cart bar, so the floating cart bar can sit just
   // above it (instead of overlapping it) and the scroll content can clear both.
@@ -189,7 +189,7 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
             </TouchableOpacity>
 
             <WishlistHeart
-              entry={toWishlistEntry(product, wishlistSource)}
+              entry={wishlistEntry || toWishlistEntry(product, wishlistSource)}
               buttonStyle={[styles.heroBtn, styles.heroHeart]}
               iconStyle={styles.heroHeartIcon}
             />
@@ -312,8 +312,15 @@ const ProductDetails = ({ visible, onClose, product, related = [], wishlistSourc
           )}
         </View>
 
-        {/* No floating cart bar on the details screen: it covered the price /
-            Add to cart bar. The cart is reachable from the list behind. */}
+        {/* Floating cart bar, sitting just above the price / Add to cart bar. */}
+        <CartBar
+          entries={cartEntries}
+          count={cartCount}
+          total={cartTotal}
+          onPress={onCartPress}
+          hasBottomTab={false}
+          style={{ bottom: bottomBarH + 10 }}
+        />
       </View>
     </Modal>
   );

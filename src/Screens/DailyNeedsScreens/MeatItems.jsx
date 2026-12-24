@@ -209,6 +209,11 @@ const MeatItems = ({ visible, onClose, shop, cart = {}, onAdd, onDec, onRemove }
           onClose={() => setDetailProduct(null)}
           onAdd={handleAddItem}
           shopStatusMap={{}}
+          wishlistSource={{ table_name: shop?.shop_items_tb_nm, shop_id: shop?.shop_id }}
+          cartEntries={entries}
+          cartCount={count}
+          cartTotal={total}
+          onCartPress={() => setCartOpen(true)}
         />
       </View>
     </Modal>

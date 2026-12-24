@@ -20,7 +20,7 @@ import {
 
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
-import { getItemsList } from '../../api/catalog';
+import { getItemsList, getMainFilters } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
@@ -151,6 +151,9 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
   const [items, setItems] = useState(null);
   // Active filter chip ('All' = no filter).
   const [activeFilter, setActiveFilter] = useState('All');
+  // The subcategory's master filters (main_filter_tbl), loaded once the items
+  // reveal which subcategory this shop sells.
+  const [mainFilters, setMainFilters] = useState([]);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   // Silent reload every minute (and on returning to the app) so availability
@@ -164,6 +167,21 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
   useEffect(() => {
     if (visible) setActiveFilter('All');
   }, [visible, shopId]);
+
+  const subCategoryId = (items || []).find(it => it.sub_category_id != null)?.sub_category_id;
+  useEffect(() => {
+    if (!visible || subCategoryId == null) {
+      setMainFilters([]);
+      return undefined;
+    }
+    let cancelled = false;
+    getMainFilters(subCategoryId).then(list => {
+      if (!cancelled) setMainFilters(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, subCategoryId]);
 
   // Load the shop's items when the screen opens / the shop changes.
   useEffect(() => {
@@ -210,14 +228,27 @@ const ShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd, onD
     setRefreshKey(key => key + 1);
   };
 
-  // Chip labels: "All" + the distinct filter names for this shop.
+  // Chip labels: "All" + the distinct filter names for this shop. Filters the
+  // dashboard assigned to the shop come first; any other filter its items are
+  // actually tagged with (filter_one) is added too, so a filter never goes
+  // missing just because it was not linked to the shop in shop_filter_list_t.
   const chips = useMemo(() => {
     const names = [];
-    (filters || []).forEach(f => {
-      if (f.filter_name && !names.includes(f.filter_name)) names.push(f.filter_name);
-    });
+    const seen = new Set();
+    const addName = raw => {
+      const name = (raw || '').toString().trim();
+      const k = name.toLowerCase();
+      if (name && !seen.has(k)) {
+        seen.add(k);
+        names.push(name);
+      }
+    };
+    // The subcategory's full admin filter list first (all grocery filters, ...).
+    mainFilters.forEach(f => addName(f.filter_name));
+    (filters || []).forEach(f => addName(f.filter_name));
+    (items || []).forEach(it => addName(it.filterOne));
     return ['All', ...names];
-  }, [filters]);
+  }, [filters, items, mainFilters]);
 
   const shownItems = useMemo(() => {
     const list = items || [];

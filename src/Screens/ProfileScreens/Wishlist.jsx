@@ -198,6 +198,9 @@ const Wishlist = ({ onBack, customer, location }) => {
           product={opened.product}
           related={opened.siblings.map(toProductCard).filter(p => p.id !== opened.product.id)}
           wishlistSource={wishlistSource}
+          // The saved entry itself, so the heart shows filled for the product it was
+          // opened from (not for a related product opened from inside the screen).
+          wishlistEntry={opened.product.name === opened.entry.name ? opened.entry : null}
           onClose={closeOpened}
           onOpen={product => setOpened(prev => ({ ...prev, product }))}
           cart={cart}

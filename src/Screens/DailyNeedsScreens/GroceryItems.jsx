@@ -22,7 +22,7 @@ import {
 import CartBar from '../../components/CartBar';
 import DailyNeedsCart from './DailyNeedsCart';
 import ProductDetails from './ProductDetails';
-import { getGroceryCategoryItems, getShopListFull, getItemsList } from '../../api/catalog';
+import { getGroceryCategoryItems, getShopListFull, getItemsList, getMainFilters } from '../../api/catalog';
 import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { getCategoryName } from '../../context/CategoryContext';
 import { qtyOf, findCartKey } from '../../utils/groceryCart';
@@ -83,6 +83,8 @@ export const toProductCard = it => {
     mrp,
     off,
     veg: filter ? !filter.includes('non') : true,
+    // The item's filter tag (main_filter_tbl name), used by the sidebar filters.
+    filterOne: (it.filter_one || '').toString(),
     quantities: it.quantities || [],
     // Include category fields for cart grouping (look up canonical category by sub_category_id)
     category: getCategoryName(it),
@@ -272,6 +274,8 @@ const GroceryItems = ({
   // the left sidebar. `shops` gives each sidebar entry a nicer icon.
   const [shops, setShops] = useState([]);
   const [filters, setFilters] = useState([]);
+  // The subcategory's master filters (main_filter_tbl) -> left sidebar entries.
+  const [mainFilters, setMainFilters] = useState([]);
   const [shopStatusMap, setShopStatusMap] = useState({});
   // Active left-sidebar entry: ALL_ID = every item; otherwise a filter_name whose
   // shop(s) the grid is narrowed to.
@@ -286,6 +290,20 @@ const GroceryItems = ({
   // Silent reload every minute (and on returning to the app) so availability
   // that changes while this screen is open is picked up from the backend.
   useAvailabilityRefresh(visible, () => setRefreshKey(key => key + 1));
+
+  useEffect(() => {
+    if (!visible || !subCategoryId) {
+      setMainFilters([]);
+      return undefined;
+    }
+    let cancelled = false;
+    getMainFilters(subCategoryId).then(list => {
+      if (!cancelled) setMainFilters(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, subCategoryId]);
 
   // Load this category's shops (+ their filter_names for the sidebar), then every
   // shop's own items combined into one grid. The items that back the grid come
@@ -493,20 +511,35 @@ const GroceryItems = ({
     }));
   }, [products]);
 
-  // Sidebar list = "All" + one entry per distinct sub_category_name from items.
+  // Sidebar list = "All" + the subcategory's master filters (main_filter_tbl, as
+  // managed in the dashboard). Only when none could be loaded does it fall back to
+  // one entry per distinct sub_category_name from the items.
+  const sameTag = (a, b) =>
+    (a || '').toString().trim().toLowerCase() === (b || '').toString().trim().toLowerCase();
+  const useMainFilters = mainFilters.length > 0;
   const sideEntries = [
     { id: ALL_ID, label: 'All', uri: null },
-    ...filterGroups.map(g => ({ id: g.name, label: g.name, uri: null })),
+    ...(useMainFilters
+      ? mainFilters.map(f => ({
+          id: f.filter_name,
+          label: f.filter_name,
+          uri: f.main_filter_image || null,
+        }))
+      : filterGroups.map(g => ({ id: g.name, label: g.name, uri: null }))),
   ];
-  const hasSidebar = filterGroups.length > 0;
+  const hasSidebar = useMainFilters || filterGroups.length > 0;
 
   // Grid items: everything for "All", otherwise only items matching the
   // selected sub_category_name filter.
   const activeGroup = filterGroups.find(g => g.name === activeFilter);
-  let gridItems =
-    activeFilter === ALL_ID || !activeGroup
-      ? products
-      : products.filter(p => p.category === activeFilter);
+  let gridItems;
+  if (activeFilter === ALL_ID) {
+    gridItems = products;
+  } else if (useMainFilters) {
+    gridItems = products.filter(p => sameTag(p.filterOne, activeFilter));
+  } else {
+    gridItems = activeGroup ? products.filter(p => p.category === activeFilter) : products;
+  }
   
   // Apply search filter
   if (searchQuery.trim()) {

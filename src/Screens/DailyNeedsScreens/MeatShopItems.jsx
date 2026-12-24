@@ -421,6 +421,7 @@ const MeatShopItems = ({ visible, onClose, shop, filters = [], cart = {}, onAdd,
           onDec={onDec}
           currentQty={detailProduct ? qtyOf(detailProduct.id) : 0}
           shopStatusMap={{ [String(shopId)]: { is_active: !isShopInactive } }}
+          wishlistSource={{ table_name: tableName }}
           cartEntries={Object.values(cart)}
           cartCount={Object.values(cart).reduce((s, e) => s + e.qty, 0)}
           cartTotal={Object.values(cart).reduce((s, e) => s + (Number(e.item.price) || 0) * e.qty, 0)}

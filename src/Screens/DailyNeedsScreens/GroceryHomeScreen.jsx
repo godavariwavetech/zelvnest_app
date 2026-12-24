@@ -104,7 +104,7 @@ const CategoryCard = ({ item, onPress }) => {
     <TouchableOpacity style={styles.categoryItem} activeOpacity={0.8} onPress={onPress}>
       <View style={[styles.categoryCircle, { backgroundColor: item.tint }]}>
         {/* Remote API image; the bundled icon only if it's empty or fails to load. */}
-        <RemoteImage uri={item.uri?.uri} fallback={item.fallback} style={styles.categoryImage} />
+        <RemoteImage uri={item.uri?.uri} fallback={item.fallback} style={styles.categoryImage} resizeMode="contain" />
       </View>
       <Text style={styles.categoryLabel} numberOfLines={1}>
         {item.label}
@@ -113,7 +113,7 @@ const CategoryCard = ({ item, onPress }) => {
   );
 };
 
-const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource }) => {
+const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSource, compact = false }) => {
   // Inactive in this shop (every variant's active_status is '1'). The card is
   // still rendered with its real name, image and price — only ordering stops.
   const unavailable = isItemUnavailable(item);
@@ -131,7 +131,9 @@ const ProductCard = ({ item, qty = 0, onAdd, onDec, onOpen, style, wishlistSourc
         style={styles.productImageInner}
       />
 
-      <View style={styles.ratingBadge}>
+      {/* On narrow (3-column) cards the rating moves to the top-left so it can't
+          collide with the ADD / stepper control along the bottom edge. */}
+      <View style={[styles.ratingBadge, compact && styles.ratingBadgeTop]}>
         <Text style={styles.ratingText}>{item.rating.toFixed(1)}</Text>
         <Text style={styles.ratingStar}>★</Text>
       </View>
@@ -243,6 +245,7 @@ const toGroceryProduct = (it, rating, minimumOrder = 0) => {
 };
 
 const GroceryScreen = ({ 
+  onOpenCart,
   cart = {}, 
   onAdd, 
   onDec, 
@@ -956,6 +959,7 @@ const GroceryScreen = ({
               onDec={() => handleDecProduct(item)}
               onOpen={setDetailProduct}
               style={styles.recentCard}
+              compact
               wishlistSource={{ table_name: 'z_daily_essentials_item_lst_t', shop_id: '0' }}
             />
           ))}
@@ -1101,7 +1105,7 @@ const GroceryScreen = ({
         cartEntries={Object.values(cart)}
         cartCount={Object.values(cart).reduce((s, e) => s + e.qty, 0)}
         cartTotal={Object.values(cart).reduce((s, e) => s + (Number(e.item.price) || 0) * e.qty, 0)}
-        onCartPress={() => {}}
+        onCartPress={() => { setDetailProduct(null); onOpenCart && onOpenCart(); }}
       />
       </View>
     </SafeAreaView>
@@ -1312,14 +1316,14 @@ const styles = StyleSheet.create({
   },
   categoryItem: {
     alignItems: 'center',
-    width: wp('20%'),
-    marginRight: wp('3.5%'),
+    width: wp('30%'),
+    marginRight: wp('3%'),
     marginBottom: hp('0%'),
   },
   // Every store tile is the same fixed square, whatever its image's own shape.
   categoryCircle: {
-    width: wp('20%'),
-    height: wp('20%'),
+    width: wp('30%'),
+    height: wp('30%'),
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: wp('3%'),
@@ -1484,6 +1488,11 @@ recentCard: {
     borderRadius: wp('2%'),
     paddingHorizontal: wp('1.6%'),
     paddingVertical: hp('0.3%'),
+  },
+  ratingBadgeTop: {
+    bottom: undefined,
+    top: 6,
+    left: 6,
   },
   ratingText: {
     fontSize: wp('2.9%'),

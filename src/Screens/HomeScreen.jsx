@@ -324,6 +324,7 @@ const HomeScreen = ({ location, customer, address, onOpenProfileScreen, onNaviga
             customer={customer}
             location={location}
             onOpenProfileScreen={onOpenProfileScreen}
+            onOpenCart={() => setCartOpen(true)}
           />
         ) : (
           <FoodScreen

@@ -31,6 +31,27 @@ export async function getGroceryCategoryItems(subCategoryId) {
   return list.map(it => ({ ...it, item_image: resolveBannerImageUrl(it.item_image) }));
 }
 
+// POST /getmainfilters
+//   body: { sub_category_id }
+//   -> { status: 200, data: [ { filter_id, sub_category_id, filter_name, main_filter_image } ] }
+// The admin-managed filters of a subcategory (main_filter_tbl) - e.g. grocery ->
+// rice&atta, spices & masala, ... Never throws: on any failure the caller just
+// keeps the filters it already has.
+export async function getMainFilters(subCategoryId) {
+  try {
+    const res = await fetch(`${BASE_URL}${ENDPOINTS.getMainFilters}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sub_category_id: subCategoryId }),
+    });
+    const data = await res.json();
+    return Array.isArray(data?.data) ? data.data : [];
+  } catch (e) {
+    console.log('[CATALOG] getMainFilters error:', e.message);
+    return [];
+  }
+}
+
 // POST /getshoplist
 //   body: { shop_id, category_id, location_id, shop_latitude, shop_longitude }
 //   -> { status: 200, data: [ [ ...shops ], [ ...filters ] ] }

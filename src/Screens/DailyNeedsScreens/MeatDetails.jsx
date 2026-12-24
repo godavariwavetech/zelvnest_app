@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import CartBar from '../../components/CartBar';
+import { WishlistHeart, toWishlistEntry } from '../../context/WishlistContext';
 import { isItemUnavailable, UNAVAILABLE_LABEL } from '../../utils/availability';
 import {
   widthPercentageToDP as wp,
@@ -28,9 +29,10 @@ const DEFAULT_DESC =
 const money = n =>
   `₹${n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, shopStatusMap = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {
+const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, shopStatusMap = {}, wishlistSource = {}, cartEntries = [], cartCount = 0, cartTotal = 0, onCartPress = () => {} }) => {
   const insets = useSafeAreaInsets();
   const [qty, setQty] = useState(0);
+  const [bottomBarH, setBottomBarH] = useState(0);
 
   // Check if product's shop is inactive
   const shopId = product ? String(product.shop_id || '0') : null;
@@ -104,7 +106,7 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
 
         <ScrollView
           style={styles.scroll}
-          contentContainerStyle={[styles.scrollContent, { paddingBottom: cartCount > 0 ? hp('8%') : hp('2%') }]}
+          contentContainerStyle={[styles.scrollContent, { paddingBottom: bottomBarH + (cartCount > 0 ? hp('9%') : hp('2%')) }]}
           showsVerticalScrollIndicator={false}
         >
           {/* Product image */}
@@ -121,10 +123,13 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
               <Image source={backIcon} style={styles.backIcon} resizeMode="contain" />
             </TouchableOpacity>
 
-            <TouchableOpacity style={[styles.circleBtn, styles.saveBtn]} activeOpacity={0.7}>
-              {/* <Text style={styles.saveMark}>⌕</Text> */}
-              <Image source={saveIcon} style={styles.saveIcon} resizeMode="contain" />  
-            </TouchableOpacity>
+            {!!product && (
+              <WishlistHeart
+                entry={toWishlistEntry(product, wishlistSource)}
+                buttonStyle={[styles.circleBtn, styles.saveBtn]}
+                iconStyle={styles.saveIcon}
+              />
+            )}
           </View>
 
           {/* Dots + rating */}
@@ -162,7 +167,10 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
         </ScrollView>
 
         {/* Bottom bar */}
-        <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}>
+        <View
+          style={[styles.bottomBar, { paddingBottom: insets.bottom + 10 }]}
+          onLayout={e => setBottomBarH(e.nativeEvent.layout.height)}
+        >
           <View>
             <Text style={styles.bottomSize}>{quantity.measurement_type || 'Standard'}</Text>
             <View style={styles.bottomPriceRow}>
@@ -206,8 +214,15 @@ const MeatDetails = ({ visible, onClose, product, onAdd, onDec, currentQty = 0, 
           )}
         </View>
 
-        {/* No floating cart bar on the details screen: it covered the price /
-            Add to cart bar. The cart is reachable from the list behind. */}
+        {/* Floating cart bar, sitting just above the price / Add to cart bar. */}
+        <CartBar
+          entries={cartEntries}
+          count={cartCount}
+          total={cartTotal}
+          onPress={onCartPress}
+          hasBottomTab={false}
+          style={{ bottom: bottomBarH + 10 }}
+        />
       </View>
     </Modal>
   );
@@ -281,6 +296,7 @@ const styles = StyleSheet.create({
   },
   saveIcon: {
     width: wp('4.5%'),
+    height: wp('4.5%'),
     tintColor: '#1A1A1A',
   },
   saveMark: {

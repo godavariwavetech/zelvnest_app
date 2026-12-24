@@ -22,6 +22,7 @@
 // PRODUCTION. Used for release builds and for testing against live data.
 // Switch back to this before making a release build.
 export const BASE_URL = 'https://zelvnest.com:2414/public_app';
+//export const BASE_URL = 'http://192.168.0.112:2409/public_app'; // LOCAL TEST - revert before release
 //export const BASE_URL = 'http://192.168.0.122:2409/public_app';
 
 // ACTIVE: LOCAL backend on a physical device via `adb reverse tcp:2409 tcp:2409` (USB).
@@ -69,6 +70,7 @@ export const ENDPOINTS = {
   getBannersList: '/getbannerslist', // POST  body: { location_id } -> active banners (banners_lst_t) for this location (+ global location_id 0)
   getGrocerySubCategories: '/getgrocerysubcategories', // POST  body: { category_id } -> subcategories from sub_category_tbl
   getGroceryCategoryItemsList: '/getgroucery_category_items_list', // POST  body: { sub_category_id }
+  getMainFilters: '/getmainfilters', // POST  body: { sub_category_id } -> master filters (main_filter_tbl)
   getShopList: '/getshoplist',   // POST  body: { shop_id, category_id, location_id, shop_latitude, shop_longitude }
   getItemsList: '/getitemslist', // POST  body: { shop_items_tb_nm, shop_id }
   // Catalog-wide search. One call covers shops AND products (plus categories):
